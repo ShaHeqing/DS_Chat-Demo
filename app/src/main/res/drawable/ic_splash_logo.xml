@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crisp vector version of the launcher icon's chat bubble, drawn in a
+     288x288 viewport with generous padding so the system splash shows a
+     centered mark instead of an upscaled bitmap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Bubble body (rounded rectangle, 130 x 96 in source-icon units) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M107,87 H181 A28,28 0 0 1 209,115 V155 A28,28 0 0 1 181,183 H107 A28,28 0 0 1 79,155 V115 A28,28 0 0 1 107,87 Z" />
+    <!-- Tail at the bottom-left -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M103,180 H124 L103,200 Z" />
+    <!-- Three dots -->
+    <path
+        android:fillColor="#4D6BFE"
+        android:pathData="M108.5,134.5 A7,7 0 1 0 122.5,134.5 A7,7 0 1 0 108.5,134.5 Z" />
+    <path
+        android:fillColor="#4D6BFE"
+        android:pathData="M137.5,134.5 A7,7 0 1 0 151.5,134.5 A7,7 0 1 0 137.5,134.5 Z" />
+    <path
+        android:fillColor="#4D6BFE"
+        android:pathData="M165.5,134.5 A7,7 0 1 0 179.5,134.5 A7,7 0 1 0 165.5,134.5 Z" />
+</vector>

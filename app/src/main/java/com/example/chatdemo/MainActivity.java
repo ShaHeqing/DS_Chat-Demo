@@ -13,10 +13,14 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
+import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -25,10 +29,14 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import androidx.core.graphics.Insets;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +44,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Minimal WebView shell.
@@ -59,15 +71,29 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_CHOOSE_FILE = 1001;
     private static final int REQUEST_MIC_PERMISSION = 1002;
+    private static final long SPLASH_TIMEOUT_MS = 4000L;
+    private static final String READY_MARKER = "__chatdemo_ready__";
 
     private WebView webView;
+    private FrameLayout container;
     private ValueCallback<Uri[]> pendingFileCallback;
     private PermissionRequest pendingMicRequest;
+    private boolean imeVisible;
+    private boolean contentReady;
+    private boolean reportedFullyDrawn;
+    private boolean scriptsInjectedAtStart;
+    private volatile byte[] optimizedIndexHtml;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        final SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
+
+        // Keep the splash on screen until the first web content is committed,
+        // with a timeout so a failed load can never hold it forever.
+        splashScreen.setKeepOnScreenCondition(() -> !contentReady);
+        new Handler(Looper.getMainLooper()).postDelayed(this::markContentReady, SPLASH_TIMEOUT_MS);
 
         // Chrome DevTools support for debug builds only (chrome://inspect).
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -96,7 +122,24 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                WebResourceResponse response = assetLoader.shouldInterceptRequest(request.getUrl());
+                Uri uri = request.getUrl();
+                if ("https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) {
+                    String path = uri.getPath();
+                    if ("/index.html".equals(path)) {
+                        byte[] html = optimizedIndexHtml();
+                        if (html != null) {
+                            return new WebResourceResponse("text/html", "utf-8",
+                                    new ByteArrayInputStream(html));
+                        }
+                    } else if ("/favicon.ico".equals(path)) {
+                        // The bundle does not ship a favicon; answer at once
+                        // instead of letting a 404 sit in the request queue.
+                        return new WebResourceResponse("image/x-icon", null, 204, "No Content",
+                                Collections.<String, String>emptyMap(),
+                                new ByteArrayInputStream(new byte[0]));
+                    }
+                }
+                WebResourceResponse response = assetLoader.shouldInterceptRequest(uri);
                 if (response != null) {
                     return response;
                 }
@@ -114,19 +157,53 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                super.onPageCommitVisible(view, url);
+                markContentReady();
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith("https://" + ASSET_HOST + "/")) {
-                    injectRawScript(view, R.raw.sidebar_swipe);
-                    injectRawScript(view, R.raw.thinking_autocollapse);
+                    if (!scriptsInjectedAtStart) {
+                        injectRawScript(view, R.raw.sidebar_swipe);
+                        injectRawScript(view, R.raw.thinking_autocollapse);
+                    }
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request.isForMainFrame()) {
+                    markContentReady();
                 }
             }
         });
 
+        // Scripts injected at document start run before the page's own scripts
+        // instead of occupying the main thread after load. Older WebView
+        // versions without the feature keep the onPageFinished fallback above.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            String sidebarScript = readRawText(R.raw.sidebar_swipe);
+            String thinkingScript = readRawText(R.raw.thinking_autocollapse);
+            if (sidebarScript != null && thinkingScript != null) {
+                Set<String> origins = Collections.singleton("https://" + ASSET_HOST);
+                WebViewCompat.addDocumentStartJavaScript(webView, sidebarScript, origins);
+                WebViewCompat.addDocumentStartJavaScript(webView, thinkingScript, origins);
+                scriptsInjectedAtStart = true;
+            }
+        }
+
+        // Start the navigation early so the renderer process spins up while
+        // the rest of the view hierarchy is being assembled.
+        webView.loadUrl(START_URL);
+
         // On Android 15+ (targetSdk 35) the window is edge-to-edge. Padding the
         // WebView itself does not shrink the page viewport, so the WebView lives
         // inside a container that takes the insets instead.
-        FrameLayout container = new FrameLayout(this);
+        container = new FrameLayout(this);
         container.setBackgroundColor(Color.WHITE);
         container.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -135,13 +212,32 @@ public class MainActivity extends Activity {
         ViewCompat.setOnApplyWindowInsetsListener(container, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            boolean imeVisibleNow = ime.bottom > 0;
+            if (imeVisible && !imeVisibleNow) {
+                // Hiding the IME (e.g. with the back key) does not clear DOM
+                // focus in WebView; blur the field so editing really ends.
+                blurFocusedInput();
+            }
+            imeVisible = imeVisibleNow;
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
             view.post(() -> reserveEdgeForSidebarSwipe(view, windowInsets));
             return windowInsets;
         });
 
         setContentView(container);
-        webView.loadUrl(START_URL);
+    }
+
+    /**
+     * Releases the splash screen once the page has painted (or failed to).
+     */
+    private void markContentReady() {
+        if (contentReady) {
+            return;
+        }
+        contentReady = true;
+        if (container != null) {
+            container.invalidate();
+        }
     }
 
     /**
@@ -177,29 +273,120 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * Clears focus from the page's active text field through the injected
+     * sidebar script (which owns the editable-element check).
+     */
+    private void blurFocusedInput() {
+        if (webView == null) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){var s=window.__chatDemoSidebarSwipe;"
+                        + "if(s&&s.blurInput){s.blurInput();return true;}return false;})()",
+                null);
+    }
+
+    /**
      * The web bundle is prebuilt, so shell gestures and thinking-area motion
      * are injected on top of it instead of modifying the bundle. Both scripts
      * are idempotent and safe to inject again.
      */
     private void injectRawScript(WebView view, int rawResource) {
-        try (InputStream in = getResources().openRawResource(rawResource)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-            String script = new String(out.toByteArray(), StandardCharsets.UTF_8);
+        String script = readRawText(rawResource);
+        if (script != null) {
             view.evaluateJavascript(script, null);
-        } catch (IOException e) {
-            // Progressive enhancement: the page still works without the script.
         }
+    }
+
+    /**
+     * Returns the index.html response with first-paint optimizations applied
+     * on the fly; the bundled asset files themselves stay untouched.
+     */
+    private byte[] optimizedIndexHtml() {
+        byte[] html = optimizedIndexHtml;
+        if (html == null) {
+            synchronized (this) {
+                html = optimizedIndexHtml;
+                if (html == null) {
+                    html = buildOptimizedIndexHtml();
+                    optimizedIndexHtml = html;
+                }
+            }
+        }
+        return html;
+    }
+
+    private byte[] buildOptimizedIndexHtml() {
+        String html = readAssetText("index.html");
+        if (html == null) {
+            return null;
+        }
+
+        // Inline the render-blocking stylesheet so the first paint can happen
+        // as soon as the HTML arrives.
+        Matcher link = Pattern.compile(
+                "<link href=\"([^\"]+\\.css)\" rel=\"stylesheet\">").matcher(html);
+        if (link.find()) {
+            String css = readAssetText(link.group(1));
+            if (css != null && !css.toLowerCase(Locale.ROOT).contains("</style")) {
+                html = html.substring(0, link.start())
+                        + "<style>" + css + "</style>"
+                        + html.substring(link.end());
+            }
+        }
+
+        // Tell the shell when the React UI is ready for reportFullyDrawn().
+        String readyJs = readRawText(R.raw.ready_marker);
+        String rootPlaceholder = "<div id=\"root\"></div>";
+        if (readyJs != null && html.contains(rootPlaceholder)) {
+            html = html.replace(rootPlaceholder,
+                    rootPlaceholder + "<script>" + readyJs + "</script>");
+        }
+        return html.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String readRawText(int rawResource) {
+        try (InputStream in = getResources().openRawResource(rawResource)) {
+            return new String(readAllBytes(in), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private String readAssetText(String path) {
+        try (InputStream in = getAssets().open(path)) {
+            return new String(readAllBytes(in), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
     }
 
     /**
      * Bridges the browser APIs the web app uses to Android.
      */
     private final class ChatChromeClient extends WebChromeClient {
+
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+            if (READY_MARKER.equals(consoleMessage.message())) {
+                if (!reportedFullyDrawn) {
+                    reportedFullyDrawn = true;
+                    reportFullyDrawn();
+                }
+                return true;
+            }
+            return super.onConsoleMessage(consoleMessage);
+        }
 
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,

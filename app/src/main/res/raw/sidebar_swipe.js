@@ -127,6 +127,18 @@
             '[role="textbox"]');
     }
 
+    // Opening or closing the sidebar dismisses the IME and ends editing: a
+    // focused text field would otherwise keep the caret blinking, and WebView
+    // re-shows the keyboard for a still-focused field whenever a handled touch
+    // ends with preventDefault().
+    function blurActiveInput() {
+        var active = document.activeElement;
+        if (active && active !== document.body && isTextEntry(active)
+                && typeof active.blur === 'function') {
+            active.blur();
+        }
+    }
+
     function isHorizontalScroller(element) {
         var node = element;
         while (node && node !== document.body && node !== document.documentElement) {
@@ -485,6 +497,7 @@
         if (!button) {
             return false;
         }
+        blurActiveInput();
         cancelPendingUnmount();
         clearPendingRelease();
         pendingRelease = {target: 0, velocity: 0, width: sidebarWidth()};
@@ -695,6 +708,7 @@
                 }
                 gesture.claimed = true;
                 setSwiping(true);
+                blurActiveInput();
 
                 var button = openButton();
                 if (button) {
@@ -726,6 +740,7 @@
                 }
                 gesture.claimed = true;
                 setSwiping(true);
+                blurActiveInput();
             }
         }
 
@@ -906,50 +921,72 @@
         if (!openSidebar) {
             return false;
         }
+        blurActiveInput();
         springTo(openSidebar, -sidebarWidth(openSidebar), 0);
         return true;
     }
 
     // Used by MainActivity.onBackPressed so the system back gesture closes an
-    // open sidebar (with the same animation) instead of leaving the app.
+    // open sidebar (with the same animation) instead of leaving the app, and
+    // by the shell when the IME is hidden to clear the text field's focus.
     window.__chatDemoSidebarSwipe = {
         isOpen: isOpen,
-        close: closeWithAnimation
+        close: closeWithAnimation,
+        blurInput: blurActiveInput
     };
 
-    var style = document.createElement('style');
-    style.textContent =
-        'html.' + SWIPE_CLASS + ',html.' + SWIPE_CLASS + ' *{' +
-        '-webkit-user-select:none!important;user-select:none!important;}';
-    (document.head || document.documentElement).appendChild(style);
+    // The script may be injected at document start, before the parser has
+    // created <head> (or even <html>). Attach the DOM-dependent pieces as
+    // soon as that is possible.
+    function init() {
+        var style = document.createElement('style');
+        style.textContent =
+            'html.' + SWIPE_CLASS + ',html.' + SWIPE_CLASS + ' *{' +
+            '-webkit-user-select:none!important;user-select:none!important;}';
+        (document.head || document.documentElement).appendChild(style);
 
-    observeDrawerMounts();
+        observeDrawerMounts();
 
-    // Rotation switches between the mobile drawer and the desktop sider. Stop
-    // any in-flight gesture/animation and drop inline offsets so a reused DOM
-    // node cannot keep an old transform or margin.
-    function onLayoutChange() {
-        gesture = null;
-        pendingOpenTap = null;
-        setSwiping(false);
-        cancelAnimation();
-        clearPendingRelease();
-        var element = activeSidebar();
-        if (element) {
-            clearPosition(element);
+        // Rotation switches between the mobile drawer and the desktop sider. Stop
+        // any in-flight gesture/animation and drop inline offsets so a reused DOM
+        // node cannot keep an old transform or margin.
+        function onLayoutChange() {
+            gesture = null;
+            pendingOpenTap = null;
+            setSwiping(false);
+            cancelAnimation();
+            clearPendingRelease();
+            var element = activeSidebar();
+            if (element) {
+                clearPosition(element);
+            }
         }
-    }
-    if (layoutMedia) {
-        if (layoutMedia.addEventListener) {
-            layoutMedia.addEventListener('change', onLayoutChange);
-        } else if (layoutMedia.addListener) {
-            layoutMedia.addListener(onLayoutChange);
+        if (layoutMedia) {
+            if (layoutMedia.addEventListener) {
+                layoutMedia.addEventListener('change', onLayoutChange);
+            } else if (layoutMedia.addListener) {
+                layoutMedia.addListener(onLayoutChange);
+            }
         }
+
+        document.addEventListener('touchstart', onTouchStart, {passive: true, capture: true});
+        document.addEventListener('touchmove', onTouchMove, {passive: false, capture: true});
+        document.addEventListener('touchend', onTouchEnd, {passive: false, capture: true});
+        document.addEventListener('touchcancel', onTouchCancel, {passive: true, capture: true});
+        document.addEventListener('click', onDocumentClick, true);
     }
 
-    document.addEventListener('touchstart', onTouchStart, {passive: true, capture: true});
-    document.addEventListener('touchmove', onTouchMove, {passive: false, capture: true});
-    document.addEventListener('touchend', onTouchEnd, {passive: false, capture: true});
-    document.addEventListener('touchcancel', onTouchCancel, {passive: true, capture: true});
-    document.addEventListener('click', onDocumentClick, true);
+    if (document.head) {
+        init();
+    } else if (document.documentElement) {
+        var headObserver = new MutationObserver(function () {
+            if (document.head) {
+                headObserver.disconnect();
+                init();
+            }
+        });
+        headObserver.observe(document.documentElement, {childList: true});
+    } else {
+        document.addEventListener('DOMContentLoaded', init, {once: true});
+    }
 })();

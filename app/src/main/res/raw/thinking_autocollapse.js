@@ -516,10 +516,19 @@
         applyActivePreviews();
         scheduleScan();
     });
-    observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        characterData: true
-    });
-    scan();
+
+    // The script may be injected at document start, before <html> exists.
+    function start() {
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            characterData: true
+        });
+        scan();
+    }
+    if (document.documentElement) {
+        start();
+    } else {
+        document.addEventListener('DOMContentLoaded', start, {once: true});
+    }
 })();

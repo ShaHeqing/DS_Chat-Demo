@@ -7,7 +7,7 @@ WebView2）。页面与静态资源全部内置，不加载任何远程页面。
 
 ## 下载
 
-- 发布页：<https://github.com/ShaHeqing/DS_Chat-Demo_M/releases/latest>
+- 发布页：<https://github.com/ShaHeqing/DS_Chat-Demo/releases/latest>
 - Android：在 Release 的 Assets 里下载 `ChatDemo-vX.Y.Z.apk`，
   要求 Android 7.0（API 24）及以上
 - Windows 桌面版：在 Release 的 Assets 里下载 `ChatDemo-Setup-vX.Y.Z.exe`，

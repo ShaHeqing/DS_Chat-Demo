@@ -1,15 +1,18 @@
 # Chat Demo WebView 套壳
 
 把 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的 Web 前端
-构建产物打包进 APK，用系统 WebView 打开。页面与静态资源全部来自 APK 内部
-assets，不加载任何远程页面。当前网页包基于上游 0.1.4 源码重建并应用了
-`patches/web-bundle-lazy-katex.patch` 启动优化补丁。
+构建产物打包进 Android APK（系统 WebView）与 Windows 桌面应用（WPF + 系统
+WebView2）。页面与静态资源全部内置，不加载任何远程页面。当前网页包基于上游
+0.1.4 源码重建并应用了 `patches/web-bundle-lazy-katex.patch` 启动优化补丁。
 
 ## 下载
 
 - 发布页：<https://github.com/ShaHeqing/DS_Chat-Demo_M/releases/latest>
-- 在 Release 的 Assets 里下载 `ChatDemo-vX.Y.Z.apk`
-- debug 签名，仅供测试安装；要求 Android 7.0（API 24）及以上
+- Android：在 Release 的 Assets 里下载 `ChatDemo-vX.Y.Z.apk`，
+  要求 Android 7.0（API 24）及以上
+- Windows 桌面版：在 Release 的 Assets 里下载 `ChatDemo-Setup-vX.Y.Z.exe`，
+  要求 Windows 10/11 x64 与 WebView2 运行时（Win11 已内置）
+- 均为 debug 签名，仅供测试安装
 
 ## 结构
 
@@ -20,6 +23,10 @@ app/src/main/
 ├── res/raw/thinking_autocollapse.js              # 注入：思考预览与折叠
 ├── res/raw/ready_marker.js                       # 注入：首屏就绪上报
 └── assets/                                       # 网站构建产物
+desktop/
+├── ChatDemo.Desktop/                             # Windows 壳（WPF + WebView2）
+├── installer.iss                                 # Inno Setup 安装包脚本
+└── build.ps1                                     # 发布并打包桌面版
 scripts/measure-cold-start.sh                     # 冷启动多轮测量脚本
 patches/web-bundle-lazy-katex.patch               # 网页包启动优化补丁
 ```
@@ -61,6 +68,51 @@ pnpm install && pnpm build
 
 把 `dist/` 的内容复制到 `app/src/main/assets`（`index.html` 放在根目录），
 保留目录结构。
+
+## Windows 桌面版
+
+`desktop/` 用 WPF + 系统 WebView2 提供同一网页包的 Windows 原生桌面壳
+（不是模拟器），复用 `app/src/main/assets` 与 `app/src/main/res/raw/*.js`，
+不复制文件：
+
+- 所有资源由壳层从虚拟 https 源 `https://appassets.androidplatform.net/`
+  应答，与 Android 的 `WebViewAssetLoader` 对应；`index.html` 同样内联 CSS
+  并注入就绪标记，注入脚本在 document-start 执行；
+- 只放行麦克风权限（且仅限虚拟源），摄像头等请求被拒绝；外链用系统浏览器打开；
+- 启动时显示与 Android 一致的品牌 Splash，React 挂载后消失；窗口位置/大小/
+  最大化状态保存在 `%LOCALAPPDATA%\ChatDemo\window.json`；
+- Debug 构建启用 WebView2 DevTools，Release 构建关闭；两种构建均保留浏览器
+  快捷键（F5 / Ctrl+R 刷新、Ctrl+F 查找、缩放）；
+- 管理员权限下同样可用：WebView2 在提权进程中无法弹出系统文件对话框，壳层
+  会接管 `<input type=file>`，改用原生 `OpenFileDialog` 选择文件，再经本地
+  临时地址（`https://appassets.androidplatform.net/__picked__/…`）注入页面；
+  安装包勾选“运行”启动的实例仍以普通用户权限运行。
+
+> **Windows 11 麦克风提示**：系统会把未签名的桌面应用拦在「设置 → 隐私和安全性
+> → 麦克风 → 允许未签名的应用访问你的麦克风」。开启该开关并在首次使用时选择
+> 「允许」即可；壳层检测到系统级拒绝时会弹窗说明，并可直接打开该设置页。
+
+要求 Windows 10/11 x64 与 WebView2 运行时（Win11 已内置）。构建需要 .NET 8 SDK，
+打安装包还需要 Inno Setup 6+：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop\build.ps1
+```
+
+脚本发布自包含单文件 `desktop/dist/publish/ChatDemo.exe`，并在检测到 Inno Setup
+时生成按用户安装、无需管理员权限的 `desktop/dist/ChatDemo-Setup-vX.Y.Z.exe`。
+只构建/调试：
+
+```powershell
+dotnet build desktop\ChatDemo.Desktop\ChatDemo.Desktop.csproj -c Debug
+```
+
+设置环境变量 `CHATDEMO_REMOTE_DEBUGGING_PORT=9222` 可让 WebView2 开放 CDP
+（`http://127.0.0.1:9222/json`），用于自动化验证；设置
+`CHATDEMO_USER_DATA_DIR` 可让测试实例使用独立配置目录并跳过单实例检查。
+
+已在 Windows 11（WebView2 159）验证：页面加载与内联 CSS、document-start
+注入、localStorage、摄像头权限拒绝、窗口位置记忆，以及单文件发布和安装/卸载流程。
 
 ## 壳层能力
 
@@ -108,12 +160,16 @@ pnpm install && pnpm build
 ## 发布
 
 1. 更新 `app/src/main/assets`（按需应用 `patches/` 中的补丁），递增
-   `app/build.gradle.kts` 中的 `versionCode` / `versionName`。
-2. 运行 `gradlew.bat assembleRelease`。
-3. 提交推送后创建 Release：
+   `app/build.gradle.kts` 中的 `versionCode` / `versionName`（桌面版同时修改
+   `desktop/ChatDemo.Desktop/ChatDemo.Desktop.csproj` 与 `desktop/installer.iss`
+   中的版本号）。
+2. 运行 `gradlew.bat assembleRelease`；如需同时发布 Windows 桌面版，运行
+   `powershell -ExecutionPolicy Bypass -File desktop\build.ps1`。
+3. 把产物复制为发布文件名（`dist/ChatDemo-vX.Y.Z.apk`、
+   `dist/ChatDemo-Setup-vX.Y.Z.exe`），提交推送后创建 Release：
 
 ```bat
-gh release create vX.Y.Z app\build\outputs\apk\release\app-release.apk --title "vX.Y.Z" --notes "更新说明"
+gh release create vX.Y.Z dist/ChatDemo-vX.Y.Z.apk dist/ChatDemo-Setup-vX.Y.Z.exe --title "Chat Demo vX.Y.Z" --notes-file dist/release-notes-vX.Y.Z.md
 ```
 
 需要已安装 Git 与 GitHub CLI，并执行过 `gh auth login`。
@@ -122,4 +178,4 @@ gh release create vX.Y.Z app\build\outputs\apk\release\app-release.apk --title "
 
 - Web 前端：[deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)，MIT License
 - 内置网页版本见 `assets/index.html` 的 `application-version`
-- 本仓库仅提供 Android WebView 包装层，非 DeepSeek 官方发布
+- 本仓库仅提供 Android WebView / Windows WebView2 包装层，非 DeepSeek 官方发布

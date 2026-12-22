@@ -14,3 +14,7 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Desktop build outputs
+desktop/ChatDemo.Desktop/bin/
+desktop/ChatDemo.Desktop/obj/

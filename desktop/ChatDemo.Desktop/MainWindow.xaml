@@ -1,0 +1,31 @@
+<Window x:Class="ChatDemo.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Chat Demo"
+        Width="1200" Height="820"
+        MinWidth="420" MinHeight="480"
+        Background="White"
+        WindowStartupLocation="CenterScreen"
+        Loaded="OnWindowLoaded"
+        Closing="OnWindowClosing">
+    <Grid>
+        <wv2:WebView2 x:Name="WebView" />
+
+        <!-- Same brand splash as the Android app, held until the page reports
+             that the React UI has mounted (with a 4 s timeout). -->
+        <Grid x:Name="SplashOverlay" Background="#FF4D6BFE" IsHitTestVisible="False">
+            <Viewbox Width="192" Height="192"
+                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Canvas Width="288" Height="288">
+                    <Path Fill="White"
+                          Data="M107,87 H181 A28,28 0 0 1 209,115 V155 A28,28 0 0 1 181,183 H107 A28,28 0 0 1 79,155 V115 A28,28 0 0 1 107,87 Z" />
+                    <Path Fill="White" Data="M103,180 H124 L103,200 Z" />
+                    <Ellipse Canvas.Left="108.5" Canvas.Top="127.5" Width="14" Height="14" Fill="#FF4D6BFE" />
+                    <Ellipse Canvas.Left="137.5" Canvas.Top="127.5" Width="14" Height="14" Fill="#FF4D6BFE" />
+                    <Ellipse Canvas.Left="165.5" Canvas.Top="127.5" Width="14" Height="14" Fill="#FF4D6BFE" />
+                </Canvas>
+            </Viewbox>
+        </Grid>
+    </Grid>
+</Window>

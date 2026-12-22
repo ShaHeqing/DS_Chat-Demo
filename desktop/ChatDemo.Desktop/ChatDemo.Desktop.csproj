@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>ChatDemo</AssemblyName>
+    <RootNamespace>ChatDemo.Desktop</RootNamespace>
+    <Version>1.3.2</Version>
+    <Product>Chat Demo</Product>
+    <AssemblyTitle>Chat Demo</AssemblyTitle>
+    <Description>Desktop shell for the Chat Demo web app</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <Resource Include="App.ico" />
+  </ItemGroup>
+
+  <!-- Reuse the Android web bundle and injected scripts without copying them. -->
+  <ItemGroup>
+    <Content Include="..\..\app\src\main\assets\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\app\src\main\res\raw\*.js" Link="scripts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The WebView2 package copies its XML doc files next to the app; drop them
+       so the published folder only carries what the shell needs. -->
+  <Target Name="RemovePublishDocFiles" AfterTargets="Publish">
+    <ItemGroup>
+      <_PublishDocFiles Include="$(PublishDir)Microsoft.Web.WebView2.*.xml" />
+    </ItemGroup>
+    <Delete Files="@(_PublishDocFiles)" />
+  </Target>
+
+</Project>

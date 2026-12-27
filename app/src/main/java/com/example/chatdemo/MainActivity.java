@@ -557,10 +557,12 @@ public class MainActivity extends Activity {
             super.onBackPressed();
             return;
         }
-        // Back closes an open sidebar (with the gesture animation) before it
-        // navigates WebView history or leaves the app.
+        // Back closes the history search page or an open sidebar (with the
+        // gesture animation) before it navigates WebView history or leaves.
         webView.evaluateJavascript(
-                "(function(){var s=window.__chatDemoSidebarSwipe;"
+                "(function(){var h=window.__chatDemoHistorySearch;"
+                        + "if(h&&h.isOpen&&h.isOpen()){h.close();return true;}"
+                        + "var s=window.__chatDemoSidebarSwipe;"
                         + "if(s&&s.isOpen()){s.close();return true;}return false;})()",
                 value -> {
                     if (!"true".equals(value)) {

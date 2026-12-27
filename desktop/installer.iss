@@ -3,7 +3,7 @@
 ; compiles this script into dist\ChatDemo-Setup-v<version>.exe.
 
 #define MyAppName "Chat Demo"
-#define MyAppVersion "1.3.2"
+#define MyAppVersion "1.4.3"
 #define MyAppExeName "ChatDemo.exe"
 
 [Setup]

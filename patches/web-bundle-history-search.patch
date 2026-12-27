@@ -1,0 +1,1701 @@
+diff --git a/src/app/App.tsx b/src/app/App.tsx
+index d204c0f..1445455 100644
+--- a/src/app/App.tsx
++++ b/src/app/App.tsx
+@@ -24,6 +24,7 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
+ import { CollapsedSider } from '../components/sider/CollapsedSider.js'
+ import { closeMobileSider } from '../components/sider/mobileSiderState.js'
+ import { MobileSider, Sider } from '../components/sider/Sider.js'
++import { HistorySearchPage } from '../components/historySearch/HistorySearchPage.js'
+ import styles from './App.module.css'
+ 
+ export const App = () => {
+@@ -129,6 +130,7 @@ export const App = () => {
+               <Welcome />
+             )}
+           </div>
++          <HistorySearchPage />
+         </main>
+         <SearchPanel />
+       </div>
+diff --git a/src/app/global.css b/src/app/global.css
+index 01d47a4..3a12b7b 100644
+--- a/src/app/global.css
++++ b/src/app/global.css
+@@ -52,3 +52,28 @@ body.change-theme *::after {
+     overscroll-behavior-y: none;
+   }
+ }
++
++/* 从历史搜索定位到消息时短暂闪烁提示（定位逻辑在 MessageList） */
++[data-search-hit] {
++  border-radius: 16px;
++  animation: chat-demo-search-hit 2400ms ease-out;
++}
++
++@keyframes chat-demo-search-hit {
++  0%,
++  30% {
++    background-color: var(--dsw-alias-button-ghost-active-fill);
++    box-shadow: 0 0 0 8px var(--dsw-alias-button-ghost-active-fill);
++  }
++  100% {
++    background-color: transparent;
++    box-shadow: 0 0 0 8px transparent;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  [data-search-hit] {
++    animation: none;
++    background-color: var(--dsw-alias-button-ghost-active-fill);
++  }
++}
+diff --git a/src/components/base/icons.tsx b/src/components/base/icons.tsx
+index f1726d4..fa85a3e 100644
+--- a/src/components/base/icons.tsx
++++ b/src/components/base/icons.tsx
+@@ -424,6 +424,16 @@ export const IconRightUpOutline14 = () => (
+   </svg>
+ )
+ 
++export const IconArrowLeftOutline16 = () => (
++  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
++    <path
++      d="M6.28 3.47 1.75 8l4.53 4.53 1.06-1.06L4.87 8l2.47-2.47-1.06-1.06Z"
++      fill="currentColor"
++    />
++    <path d="M13.5 7.25h-11v1.5h11v-1.5Z" fill="currentColor" />
++  </svg>
++)
++
+ export const IconSearchOutline16 = () => (
+   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+     <path
+diff --git a/src/components/historySearch/HistorySearchPage.module.css b/src/components/historySearch/HistorySearchPage.module.css
+new file mode 100644
+index 0000000..a2825d5
+--- /dev/null
++++ b/src/components/historySearch/HistorySearchPage.module.css
+@@ -0,0 +1,282 @@
++.page {
++  position: absolute;
++  inset: 0;
++  z-index: 900;
++  display: flex;
++  flex-direction: column;
++  box-sizing: border-box;
++  background-color: var(--dsw-alias-bg-base);
++  color: var(--dsw-alias-label-primary);
++  animation: history-search-in 160ms ease-out;
++}
++
++@keyframes history-search-in {
++  from {
++    opacity: 0;
++  }
++  to {
++    opacity: 1;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .page {
++    animation: none;
++  }
++}
++
++.header {
++  display: flex;
++  flex-shrink: 0;
++  justify-content: center;
++  box-sizing: border-box;
++  padding: 12px 16px 8px;
++}
++
++.headerInner {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  width: 100%;
++  max-width: 760px;
++}
++
++.back {
++  flex-shrink: 0;
++}
++
++/* 桌面端右侧不重复放搜索框：只在侧栏输入，主区域显示页面标题 */
++.title {
++  flex: 1;
++  min-width: 0;
++  overflow: hidden;
++  font-size: 16px;
++  line-height: 24px;
++  font-weight: 600;
++  color: var(--dsw-alias-label-primary);
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
++.field {
++  display: flex;
++  flex: 1;
++  align-items: center;
++  min-width: 0;
++  box-sizing: border-box;
++  height: 40px;
++  padding: 0 6px 0 12px;
++  border-radius: 100px;
++  background-color: var(--dsw-alias-bg-skeleton);
++  transition:
++    background-color var(--ds-transition-duration) var(--ds-ease-in-out),
++    box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
++
++  &:focus-within {
++    background-color: var(--dsw-specific-input-major);
++    box-shadow: inset 0 0 0 1.5px var(--dsw-alias-brand-primary);
++  }
++}
++
++.fieldIcon {
++  display: flex;
++  flex-shrink: 0;
++  margin-right: 8px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.input {
++  flex: 1;
++  min-width: 0;
++  height: 100%;
++  padding: 0;
++  border: none;
++  outline: none;
++  background: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 14px;
++  line-height: 22px;
++  caret-color: var(--dsw-alias-brand-primary);
++
++  &::placeholder {
++    color: var(--dsw-alias-label-tertiary);
++  }
++}
++
++.clear {
++  flex-shrink: 0;
++  margin-left: 2px;
++}
++
++.body {
++  flex: 1;
++  min-height: 0;
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  padding: 0 16px 24px;
++  scrollbar-color: var(--scroll-color) transparent;
++}
++
++.bodyInner {
++  width: 100%;
++  max-width: 760px;
++  margin: 0 auto;
++  padding-top: 8px;
++}
++
++.summary {
++  padding: 4px 6px 8px;
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.section {
++  margin-top: 12px;
++
++  &:first-of-type {
++    margin-top: 0;
++  }
++}
++
++.sectionHeader {
++  position: sticky;
++  top: 0;
++  z-index: 2;
++  padding: 4px 6px 6px;
++  font-size: 12px;
++  line-height: 18px;
++  font-weight: 500;
++  color: var(--dsw-alias-label-tertiary);
++  background-color: var(--dsw-alias-bg-base);
++  user-select: none;
++}
++
++.item {
++  display: block;
++  box-sizing: border-box;
++  width: 100%;
++  margin: 0 0 4px;
++  padding: 12px;
++  border: none;
++  border-radius: 14px;
++  background: transparent;
++  color: inherit;
++  font: inherit;
++  text-align: left;
++  cursor: pointer;
++  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
++
++  @media (hover: hover) {
++    &:hover {
++      background-color: var(--dsw-alias-interactive-bg-hover);
++    }
++  }
++
++  &:focus-visible {
++    outline: none;
++    box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill);
++  }
++}
++
++.itemTitle {
++  display: block;
++  overflow: hidden;
++  font-size: 15px;
++  line-height: 22px;
++  font-weight: 600;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
++.snippet {
++  display: -webkit-box;
++  margin-top: 4px;
++  overflow: hidden;
++  font-size: 13px;
++  line-height: 20px;
++  color: var(--dsw-alias-label-secondary);
++  word-break: break-word;
++  -webkit-box-orient: vertical;
++  -webkit-line-clamp: 2;
++  line-clamp: 2;
++}
++
++.mark {
++  border-radius: 2px;
++  background: transparent;
++  color: var(--dsw-alias-brand-primary);
++  font-weight: 600;
++}
++
++.empty {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 10px;
++  padding: 120px 24px 0;
++  color: var(--dsw-alias-label-tertiary);
++  font-size: 14px;
++  line-height: 22px;
++  text-align: center;
++
++  svg {
++    width: 28px;
++    height: 28px;
++    opacity: 0.55;
++  }
++}
++
++@media not all and (min-width: 768px) {
++  .header {
++    padding: 8px 8px 6px;
++  }
++
++  .headerInner {
++    gap: 2px;
++  }
++
++  .field {
++    height: 44px;
++    padding: 0 8px 0 14px;
++  }
++
++  .input {
++    font-size: 16px;
++    line-height: 24px;
++  }
++
++  .body {
++    padding: 0 8px 24px;
++  }
++
++  .bodyInner {
++    padding-top: 4px;
++  }
++
++  .summary {
++    padding: 4px 10px 8px;
++  }
++
++  .sectionHeader {
++    padding: 6px 10px;
++    font-size: 13px;
++    line-height: 20px;
++  }
++
++  .item {
++    padding: 12px 10px;
++    border-radius: 16px;
++  }
++
++  .itemTitle {
++    font-size: 16px;
++    line-height: 24px;
++  }
++
++  .snippet {
++    font-size: 14px;
++    line-height: 21px;
++  }
++}
+diff --git a/src/components/historySearch/HistorySearchPage.tsx b/src/components/historySearch/HistorySearchPage.tsx
+new file mode 100644
+index 0000000..a1309e2
+--- /dev/null
++++ b/src/components/historySearch/HistorySearchPage.tsx
+@@ -0,0 +1,302 @@
++import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
++import { useTranslate } from '../../i18n/index.js'
++import { useIsMobile } from '../../app/viewport.js'
++import {
++  highlightPattern,
++  loadHistorySearchIndex,
++  parseQuery,
++  searchHistory,
++  type HistorySearchIndex,
++  type HistorySearchResult,
++} from '../../services/chat/historySearch.js'
++import { IconArrowLeftOutline16, IconCloseOutline16, IconSearchOutline16 } from '../base/icons.js'
++import { IconButton } from '../base/IconButton.js'
++import {
++  closeHistorySearch,
++  selectHistorySearchResult,
++  setHistorySearchComposing,
++  setHistorySearchQuery,
++  useHistorySearch,
++} from './historySearchState.js'
++import styles from './HistorySearchPage.module.css'
++
++/** 输入停顿后再执行检索，避免中文拼音输入过程中频繁刷新结果 */
++const SEARCH_DEBOUNCE_MS = 120
++
++const HighlightedText = ({ text, tokens }: { text: string; tokens: string[] }) => {
++  const parts = useMemo(() => {
++    const pattern = highlightPattern(tokens)
++    return pattern ? text.split(pattern) : [text]
++  }, [text, tokens])
++  if (parts.length === 1) {
++    return <>{text}</>
++  }
++  return (
++    <>
++      {parts.map((part, index) =>
++        index % 2 === 1 ? (
++          <mark key={index} className={styles.mark}>
++            {part}
++          </mark>
++        ) : (
++          part
++        )
++      )}
++    </>
++  )
++}
++
++const ResultItem = ({
++  result,
++  tokens,
++  untitled,
++}: {
++  result: HistorySearchResult
++  tokens: string[]
++  untitled: string
++}) => {
++  const title = result.title || untitled
++  return (
++    <button
++      type="button"
++      className={styles.item}
++      onClick={() => selectHistorySearchResult(result.id, result.firstMessageId)}
++    >
++      <span className={styles.itemTitle}>
++        <HighlightedText text={title} tokens={tokens} />
++      </span>
++      {result.snippets.map((snippet, index) => (
++        <span key={`${snippet.messageId}-${index}`} className={styles.snippet}>
++          <HighlightedText text={snippet.text} tokens={tokens} />
++        </span>
++      ))}
++    </button>
++  )
++}
++
++const HistorySearchPageContent = () => {
++  const t = useTranslate()
++  const isMobile = useIsMobile()
++  const inputRef = useRef<HTMLInputElement>(null)
++  const query = useHistorySearch((state) => state.query)
++  const composing = useHistorySearch((state) => state.composing)
++  const focusRequest = useHistorySearch((state) => state.focusRequest)
++  const [settledQuery, setSettledQuery] = useState('')
++  const [index, setIndex] = useState<HistorySearchIndex | null>(null)
++  const [loaded, setLoaded] = useState(false)
++  const [failed, setFailed] = useState(false)
++
++  useEffect(() => {
++    let cancelled = false
++    loadHistorySearchIndex()
++      .then((value) => {
++        if (!cancelled) {
++          setIndex(value)
++          setLoaded(true)
++        }
++      })
++      .catch((error: unknown) => {
++        if (!cancelled) {
++          setLoaded(true)
++          setFailed(true)
++          // eslint-disable-next-line no-console
++          console.error('[history search] index failed', error)
++        }
++      })
++    return () => {
++      cancelled = true
++    }
++  }, [])
++
++  // 移动端全屏搜索页自动聚焦页面输入框并弹出输入法；
++  // 桌面端输入发生在侧栏搜索框里，焦点不能被抢走。
++  useLayoutEffect(() => {
++    if (!isMobile) {
++      return
++    }
++    const input = inputRef.current
++    if (!input) {
++      return
++    }
++    input.focus({ preventScroll: true })
++    const end = input.value.length
++    try {
++      input.setSelectionRange(end, end)
++    } catch {
++      // 部分 WebView 在未获得焦点时不允许设置选区，忽略即可
++    }
++  }, [focusRequest, isMobile])
++
++  useEffect(() => {
++    if (composing) {
++      return
++    }
++    if (!query.trim()) {
++      setSettledQuery('')
++      return
++    }
++    const timer = window.setTimeout(() => setSettledQuery(query), SEARCH_DEBOUNCE_MS)
++    return () => window.clearTimeout(timer)
++  }, [query, composing])
++
++  const tokens = useMemo(() => parseQuery(settledQuery), [settledQuery])
++  const outcome = useMemo(() => {
++    if (!index || tokens.length === 0) {
++      return null
++    }
++    return searchHistory(index, settledQuery, Date.now(), t)
++  }, [index, settledQuery, tokens, t])
++
++  useEffect(() => {
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.isComposing || event.keyCode === 229) {
++        return
++      }
++      if (event.key === 'Escape') {
++        event.preventDefault()
++        event.stopPropagation()
++        closeHistorySearch()
++        return
++      }
++      if (event.key === 'Enter') {
++        const target = event.target
++        if (target instanceof HTMLElement && target.matches('[data-chatdemo-sidebar-search]')) {
++          const first = outcome?.groups[0]?.results[0]
++          if (first) {
++            event.preventDefault()
++            selectHistorySearchResult(first.id, first.firstMessageId)
++          }
++        }
++      }
++    }
++    document.addEventListener('keydown', onKeyDown, true)
++    return () => document.removeEventListener('keydown', onKeyDown, true)
++  }, [outcome])
++
++  const clearQuery = () => {
++    setHistorySearchQuery('')
++    setHistorySearchComposing(false)
++    inputRef.current?.focus({ preventScroll: true })
++  }
++
++  const openFirst = () => {
++    const first = outcome?.groups[0]?.results[0]
++    if (first) {
++      selectHistorySearchResult(first.id, first.firstMessageId)
++    }
++  }
++
++  const searching = settledQuery.trim().length > 0
++  const hasResults = !!outcome && outcome.total > 0
++
++  return (
++    <div
++      className={styles.page}
++      role="dialog"
++      aria-modal="true"
++      aria-label={t('historySearch')}
++      data-chatdemo-history-search="true"
++    >
++      <div className={styles.header}>
++        <div className={styles.headerInner}>
++          <IconButton
++            className={styles.back}
++            size="m"
++            tone="primary"
++            icon={<IconArrowLeftOutline16 />}
++            aria-label={t('historySearchBack')}
++            onClick={() => closeHistorySearch()}
++          />
++          {isMobile ? (
++            <div className={styles.field}>
++              <span className={styles.fieldIcon}>
++                <IconSearchOutline16 />
++              </span>
++              <input
++                ref={inputRef}
++                className={styles.input}
++                type="text"
++                inputMode="search"
++                enterKeyHint="search"
++                placeholder={t('historySearch')}
++                aria-label={t('historySearch')}
++                autoFocus
++                autoComplete="off"
++                autoCorrect="off"
++                autoCapitalize="none"
++                spellCheck={false}
++                value={query}
++                onChange={(event) => setHistorySearchQuery(event.target.value)}
++                onCompositionStart={() => {
++                  setHistorySearchComposing(true)
++                }}
++                onCompositionEnd={(event) => {
++                  setHistorySearchQuery(event.currentTarget.value)
++                  setHistorySearchComposing(false)
++                }}
++                onKeyDown={(event) => {
++                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
++                    return
++                  }
++                  if (event.key === 'Enter') {
++                    event.preventDefault()
++                    openFirst()
++                  }
++                }}
++              />
++              {query ? (
++                <IconButton
++                  className={styles.clear}
++                  icon={<IconCloseOutline16 />}
++                  aria-label={t('historySearchClear')}
++                  onClick={clearQuery}
++                />
++              ) : null}
++            </div>
++          ) : (
++            <div className={styles.title}>{t('historySearch')}</div>
++          )}
++        </div>
++      </div>
++      <div className={styles.body}>
++        <div className={styles.bodyInner}>
++          {hasResults && outcome ? (
++            <>
++              <div className={styles.summary} role="status" aria-live="polite">
++                {t('historySearchCount', { count: outcome.total })}
++              </div>
++              {outcome.groups.map((group) => (
++                <section key={group.key} className={styles.section}>
++                  <div className={styles.sectionHeader}>{group.label}</div>
++                  {group.results.map((result) => (
++                    <ResultItem
++                      key={result.id}
++                      result={result}
++                      tokens={tokens}
++                      untitled={t('untitledChat')}
++                    />
++                  ))}
++                </section>
++              ))}
++            </>
++          ) : null}
++          {searching && loaded && !hasResults ? (
++            <div className={styles.empty} role="status" aria-live="polite">
++              <IconSearchOutline16 />
++              <span>{t(failed ? 'historySearchFailed' : 'historySearchEmpty')}</span>
++            </div>
++          ) : null}
++        </div>
++      </div>
++    </div>
++  )
++}
++
++/** 搜索页：桌面端在侧栏搜索框输入、主区域只展示结果；移动端为带输入框的全屏搜索页。 */
++export const HistorySearchPage = () => {
++  const open = useHistorySearch((state) => state.open)
++  if (!open) {
++    return null
++  }
++  return <HistorySearchPageContent />
++}
+diff --git a/src/components/historySearch/historySearchState.ts b/src/components/historySearch/historySearchState.ts
+new file mode 100644
+index 0000000..7c4b800
+--- /dev/null
++++ b/src/components/historySearch/historySearchState.ts
+@@ -0,0 +1,129 @@
++import { create } from 'zustand'
++import { selectSession } from '../../services/chat/store.js'
++import { closeSearchPanel } from '../search/searchPanelState.js'
++import { closeMobileSider, openMobileSider, useMobileSider } from '../sider/mobileSiderState.js'
++
++/** 点击结果后要定位的消息；messageId 为 null 表示仅打开会话 */
++export type PendingSearchJump = {
++  sessionId: string
++  messageId: string | null
++}
++
++type HistorySearchState = {
++  open: boolean
++  pendingJump: PendingSearchJump | null
++  /** 每次从侧边栏点击搜索入口递增，已打开的搜索页据此重新聚焦输入框 */
++  focusRequest: number
++  /** 桌面端与移动端搜索页共用的输入内容 */
++  query: string
++  /** 输入法组合输入中（拼音等），此时暂不触发检索 */
++  composing: boolean
++}
++
++export const useHistorySearch = create<HistorySearchState>(() => ({
++  open: false,
++  pendingJump: null,
++  focusRequest: 0,
++  query: '',
++  composing: false,
++}))
++
++export const setHistorySearchQuery = (query: string) =>
++  useHistorySearch.setState({ query })
++
++export const setHistorySearchComposing = (composing: boolean) =>
++  useHistorySearch.setState({ composing })
++
++/**
++ * 桌面端侧栏搜索框输入变化：只有出现实际内容（非纯空白）才进入右侧搜索页；
++ * 内容清空时退出搜索页回到原界面，但保留输入框焦点以便继续输入。
++ * 输入法组合期间（例如中文拼音）不提前进入搜索页，等上屏后再判断。
++ */
++export const updateHistorySearchInput = (query: string, composing: boolean) => {
++  const state = useHistorySearch.getState()
++  const hasContent = query.trim().length > 0
++  if (!hasContent) {
++    if (state.open) {
++      restoreMobileSider = false
++      useHistorySearch.setState({ query, composing, open: false, pendingJump: null })
++    } else {
++      useHistorySearch.setState({ query, composing })
++    }
++    return
++  }
++  if (composing && !state.open) {
++    useHistorySearch.setState({ query, composing })
++    return
++  }
++  if (!state.open) {
++    // 进入搜索视图前收起会话内的网页搜索结果面板
++    closeSearchPanel()
++    useHistorySearch.setState({ query, composing, open: true })
++    return
++  }
++  useHistorySearch.setState({ query, composing })
++}
++
++const mobileQuery = window.matchMedia('not all and (min-width: 768px)')
++/** 打开搜索时若移动端抽屉是开着的，返回时恢复抽屉 */
++let restoreMobileSider = false
++
++export const openHistorySearch = () => {
++  restoreMobileSider = useMobileSider.getState().open
++  // 移动端抽屉收起，搜索页覆盖整个界面；返回时再恢复
++  closeMobileSider()
++  // 搜索页属于当前会话之外的视图，收起右侧网页搜索面板
++  closeSearchPanel()
++  useHistorySearch.setState((state) => ({
++    open: true,
++    query: '',
++    composing: false,
++    focusRequest: state.focusRequest + 1,
++  }))
++}
++
++export const closeHistorySearch = (options: { restoreSider?: boolean } = {}) => {
++  if (!useHistorySearch.getState().open) {
++    return
++  }
++  useHistorySearch.setState({
++    open: false,
++    pendingJump: null,
++    query: '',
++    composing: false,
++  })
++  // 结束编辑并收起输入法；桌面端会清掉侧栏搜索框焦点，下次点击从空白开始
++  const active = document.activeElement
++  if (
++    active instanceof HTMLElement &&
++    active.matches(
++      'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'
++    )
++  ) {
++    active.blur()
++  }
++  const restore =
++    options.restoreSider !== false && restoreMobileSider && mobileQuery.matches
++  restoreMobileSider = false
++  if (restore) {
++    openMobileSider()
++  }
++}
++
++export const selectHistorySearchResult = (sessionId: string, messageId: string | null) => {
++  closeHistorySearch({ restoreSider: false })
++  useHistorySearch.setState({ pendingJump: { sessionId, messageId } })
++  selectSession(sessionId)
++}
++
++export const clearPendingJump = (jump: PendingSearchJump) => {
++  if (useHistorySearch.getState().pendingJump === jump) {
++    useHistorySearch.setState({ pendingJump: null })
++  }
++}
++
++/** Android 系统返回键先关闭搜索页（壳层 MainActivity 调用） */
++window.__chatDemoHistorySearch = {
++  isOpen: () => useHistorySearch.getState().open,
++  close: () => closeHistorySearch(),
++}
+diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
+index cfeb9e0..8e60dd2 100644
+--- a/src/components/messages/AssistantMessage.tsx
++++ b/src/components/messages/AssistantMessage.tsx
+@@ -57,7 +57,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
+   const summaryEntry = `${message.id}-summary`
+   return (
+-    <div className={styles.message}>
++    <div className={styles.message} data-message-id={message.id}>
+       {refused ? null : (
+         <ReplyArea
+           message={message}
+diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
+index 6b8c0e9..1746df4 100644
+--- a/src/components/messages/MessageList.tsx
++++ b/src/components/messages/MessageList.tsx
+@@ -8,6 +8,7 @@ import {
+ import { selectMessageVersion } from '../../services/chat/store.js'
+ import type { Session } from '../../services/chat/types.js'
+ import { closeSearchPanel } from '../search/searchPanelState.js'
++import { clearPendingJump, useHistorySearch } from '../historySearch/historySearchState.js'
+ import { AssistantMessage } from './AssistantMessage.js'
+ import { ScrollToBottomContext } from './scrollContext.js'
+ import { UserMessage } from './UserMessage.js'
+@@ -101,6 +102,61 @@ export const MessageList = ({
+ 
+   useEffect(closeSearchPanel, [session.id, lastMessageId])
+ 
++  const pendingJump = useHistorySearch((state) => state.pendingJump)
++
++  // 从历史搜索结果进入会话后，定位到命中的消息并短暂高亮。
++  useEffect(() => {
++    if (!pendingJump || pendingJump.sessionId !== session.id) {
++      return
++    }
++    const jump = pendingJump
++    const messageId = jump.messageId
++    if (!messageId) {
++      clearPendingJump(jump)
++      return
++    }
++    let cancelled = false
++    let timer = 0
++    let tries = 0
++    const reveal = () => {
++      if (cancelled) {
++        return
++      }
++      const root = scrollRef.current
++      const target = root?.querySelector<HTMLElement>(
++        `[data-message-id="${CSS.escape(messageId)}"]`
++      )
++      if (!target || !root) {
++        if (tries++ < 30) {
++          timer = window.setTimeout(reveal, 50)
++        } else {
++          clearPendingJump(jump)
++        }
++        return
++      }
++      // 暂停自动跟随底部：定位后即使内容继续渲染或尺寸变化，也不能被拉回末尾。
++      stickyRef.current = false
++      target.scrollIntoView({ block: 'center', inline: 'nearest' })
++      scrollTopRef.current = root.scrollTop
++      target.removeAttribute('data-search-hit')
++      // 连续命中同一条消息时重新触发高亮动画。
++      void target.offsetWidth
++      target.setAttribute('data-search-hit', '')
++      window.setTimeout(() => {
++        if (target.isConnected) {
++          target.removeAttribute('data-search-hit')
++        }
++      }, 2600)
++      clearPendingJump(jump)
++    }
++    const raf = requestAnimationFrame(reveal)
++    return () => {
++      cancelled = true
++      cancelAnimationFrame(raf)
++      window.clearTimeout(timer)
++    }
++  }, [pendingJump, session.id, messages])
++
+   const selectVersion = useCallback(
+     (messageId: string, anchorTop: number) => {
+       if (streaming) {
+diff --git a/src/components/messages/UserMessage.tsx b/src/components/messages/UserMessage.tsx
+index 833f063..172704a 100644
+--- a/src/components/messages/UserMessage.tsx
++++ b/src/components/messages/UserMessage.tsx
+@@ -62,7 +62,10 @@ export const UserMessage = memo(function UserMessage({
+   }
+ 
+   return (
+-    <div className={clsx(styles.container, isFirst && styles.isFirst)}>
++    <div
++      className={clsx(styles.container, isFirst && styles.isFirst)}
++      data-message-id={message.id}
++    >
+       {message.files.length > 0 ? (
+         <div
+           className={clsx(
+diff --git a/src/components/sider/SessionItem.tsx b/src/components/sider/SessionItem.tsx
+index c50dd62..4f51afb 100644
+--- a/src/components/sider/SessionItem.tsx
++++ b/src/components/sider/SessionItem.tsx
+@@ -6,6 +6,7 @@ import { renameSession, selectSession } from '../../services/chat/store.js'
+ import type { SessionSummary } from '../../services/chat/types.js'
+ import { IconButton } from '../base/IconButton.js'
+ import { Menu } from '../base/Menu.js'
++import { closeHistorySearch } from '../historySearch/historySearchState.js'
+ import { closeMobileSider } from './mobileSiderState.js'
+ import styles from './SessionItem.module.css'
+ 
+@@ -51,12 +52,19 @@ export const SessionItem = memo(function SessionItem({
+     <div
+       className={clsx(styles.item, active && styles.active)}
+       onClick={() => {
++        closeHistorySearch()
+         selectSession(session.id)
+         closeMobileSider()
+       }}
+     >
+       <div className={styles.title}>{displayTitle}</div>
+-      <div className={styles.action} onClick={(event) => event.stopPropagation()}>
++      <div
++        className={styles.action}
++        onClick={(event) => {
++          event.stopPropagation()
++          closeHistorySearch()
++        }}
++      >
+         <Menu
+           options={[
+             {
+diff --git a/src/components/sider/Sider.module.css b/src/components/sider/Sider.module.css
+index 053be7e..f0aaf1e 100644
+--- a/src/components/sider/Sider.module.css
++++ b/src/components/sider/Sider.module.css
+@@ -79,11 +79,116 @@
+   margin-right: 6px;
+ }
+ 
++.search {
++  display: flex;
++  align-items: center;
++  flex-shrink: 0;
++  box-sizing: border-box;
++  width: 100%;
++  height: 36px;
++  margin-top: 12px;
++  padding: 0 12px;
++  border: none;
++  border-radius: 100px;
++  background-color: var(--dsw-alias-bg-skeleton);
++  color: var(--dsw-alias-label-tertiary);
++  font: inherit;
++  font-size: 13px;
++  line-height: 20px;
++  text-align: left;
++  cursor: pointer;
++  user-select: none;
++  transition:
++    background-color var(--ds-transition-duration) var(--ds-ease-in-out),
++    color var(--ds-transition-duration) var(--ds-ease-in-out);
++
++  @media (hover: hover) {
++    &:hover {
++      background-color: var(--dsw-specific-sidebar-nav-item-hover);
++      color: var(--dsw-alias-label-secondary);
++    }
++  }
++
++  &:focus-visible {
++    outline: none;
++    box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill);
++  }
++}
++
++/* 桌面端分栏搜索时保持入口高亮，提示当前正在搜索 */
++.search.searchActive {
++  background-color: var(--dsw-alias-button-ghost-active-fill);
++  color: var(--dsw-alias-brand-primary);
++
++  @media (hover: hover) {
++    &:hover {
++      background-color: var(--dsw-alias-button-ghost-active-fill);
++      color: var(--dsw-alias-brand-primary);
++    }
++  }
++}
++
++/* 桌面端直接在侧栏搜索框内输入 */
++.search.searchField {
++  padding-right: 4px;
++  cursor: text;
++  user-select: auto;
++}
++
++.searchInput {
++  flex: 1;
++  min-width: 0;
++  height: 100%;
++  padding: 0;
++  border: none;
++  outline: none;
++  background: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 13px;
++  line-height: 20px;
++  caret-color: var(--dsw-alias-brand-primary);
++
++  &::placeholder {
++    color: var(--dsw-alias-label-tertiary);
++  }
++}
++
++.searchClear {
++  flex-shrink: 0;
++  margin-left: 2px;
++}
++
++.search.searchField:focus-within {
++  background-color: var(--dsw-specific-input-major);
++  box-shadow: inset 0 0 0 1.5px var(--dsw-alias-brand-primary);
++}
++
++.searchIcon {
++  display: flex;
++  flex-shrink: 0;
++  margin-right: 6px;
++
++  svg {
++    display: block;
++    width: 16px;
++    height: 16px;
++  }
++}
++
++.searchLabel {
++  flex: 1;
++  min-width: 0;
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
+ .listWrap {
+   position: relative;
+   flex: 1;
+   min-height: 0;
+-  margin-top: 24px;
++  margin-top: 16px;
+ }
+ 
+ .list {
+@@ -210,8 +315,24 @@
+   width: 300px;
+   max-width: calc(100vw - 48px);
+ 
++  .search {
++    height: 44px;
++    padding: 0 14px;
++    font-size: 16px;
++    line-height: 22px;
++  }
++
++  .searchIcon {
++    margin-right: 8px;
++
++    svg {
++      width: 18px;
++      height: 18px;
++    }
++  }
++
+   .listWrap {
+-    margin-top: 16px;
++    margin-top: 12px;
+   }
+ 
+   .sectionHeader {
+diff --git a/src/components/sider/Sider.module.css.d.ts b/src/components/sider/Sider.module.css.d.ts
+index 9a5bde3..f9c6150 100644
+--- a/src/components/sider/Sider.module.css.d.ts
++++ b/src/components/sider/Sider.module.css.d.ts
+@@ -4,6 +4,13 @@ declare const styles: {
+   readonly "appName": string;
+   readonly "newChat": string;
+   readonly "newChatIcon": string;
++  readonly "search": string;
++  readonly "searchActive": string;
++  readonly "searchField": string;
++  readonly "searchInput": string;
++  readonly "searchClear": string;
++  readonly "searchIcon": string;
++  readonly "searchLabel": string;
+   readonly "listWrap": string;
+   readonly "list": string;
+   readonly "section": string;
+diff --git a/src/components/sider/Sider.tsx b/src/components/sider/Sider.tsx
+index 2f3cf56..1baca82 100644
+--- a/src/components/sider/Sider.tsx
++++ b/src/components/sider/Sider.tsx
+@@ -1,7 +1,13 @@
+ import clsx from 'clsx'
+-import { useEffect, useMemo, useState } from 'react'
++import { useEffect, useMemo, useRef, useState } from 'react'
+ import { useTranslate } from '../../i18n/index.js'
+-import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
++import {
++  IconCloseOutline16,
++  IconPanelLeftOutline16,
++  IconSearchOutline16,
++  IconSettingsOutline16,
++  NewChatIcon,
++} from '../base/icons.js'
+ import { setSiderCollapsed } from '../../services/settings.js'
+ import { groupSessions } from '../../services/chat/sessionGroups.js'
+ import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
+@@ -11,6 +17,12 @@ import { IconButton } from '../base/IconButton.js'
+ import { Modal } from '../base/Modal.js'
+ import { showToast } from '../base/toastState.js'
+ import { openSettings } from '../settings/settingsDialogState.js'
++import {
++  closeHistorySearch,
++  openHistorySearch,
++  updateHistorySearchInput,
++  useHistorySearch,
++} from '../historySearch/historySearchState.js'
+ import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
+ import { SessionItem } from './SessionItem.js'
+ import styles from './Sider.module.css'
+@@ -20,6 +32,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+   const t = useTranslate()
+   const sessions = useChatStore((state) => state.sessions)
+   const activeId = useChatStore((state) => state.activeId)
++  const searchOpen = useHistorySearch((state) => state.open)
++  const searchQuery = useHistorySearch((state) => state.query)
++  const searchInputRef = useRef<HTMLInputElement>(null)
+   const [now, setNow] = useState(Date.now)
+   const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
+   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
+@@ -65,6 +80,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+         type="button"
+         className={styles.newChat}
+         onClick={() => {
++          closeHistorySearch()
+           newChat()
+           closeMobileSider()
+         }}
+@@ -74,6 +90,86 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+         </span>
+         {t('newChat')}
+       </button>
++      {mobile ? (
++        <button
++          type="button"
++          className={styles.search}
++          aria-label={t('historySearch')}
++          onClick={openHistorySearch}
++        >
++          <span className={styles.searchIcon}>
++            <IconSearchOutline16 />
++          </span>
++          <span className={styles.searchLabel}>{t('historySearch')}</span>
++        </button>
++      ) : (
++        <div
++          className={clsx(
++            styles.search,
++            styles.searchField,
++            searchOpen && styles.searchActive
++          )}
++          onClick={(event) => {
++            if ((event.target as HTMLElement).closest('button')) {
++              return
++            }
++            if (document.activeElement !== searchInputRef.current) {
++              searchInputRef.current?.focus()
++            }
++          }}
++        >
++          <span className={styles.searchIcon}>
++            <IconSearchOutline16 />
++          </span>
++          <input
++            ref={searchInputRef}
++            className={styles.searchInput}
++            type="text"
++            inputMode="search"
++            enterKeyHint="search"
++            placeholder={t('historySearch')}
++            aria-label={t('historySearch')}
++            autoComplete="off"
++            autoCorrect="off"
++            autoCapitalize="none"
++            spellCheck={false}
++            value={searchQuery}
++            data-chatdemo-sidebar-search="true"
++            onChange={(event) =>
++              updateHistorySearchInput(
++                event.target.value,
++                useHistorySearch.getState().composing
++              )
++            }
++            onCompositionStart={(event) =>
++              updateHistorySearchInput(event.currentTarget.value, true)
++            }
++            onCompositionEnd={(event) =>
++              updateHistorySearchInput(event.currentTarget.value, false)
++            }
++            onKeyDown={(event) => {
++              if (
++                event.key === 'Escape' &&
++                !event.nativeEvent.isComposing &&
++                !useHistorySearch.getState().open
++              ) {
++                searchInputRef.current?.blur()
++              }
++            }}
++          />
++          {searchQuery ? (
++            <IconButton
++              className={styles.searchClear}
++              icon={<IconCloseOutline16 />}
++              aria-label={t('historySearchClear')}
++              onClick={() => {
++                updateHistorySearchInput('', false)
++                searchInputRef.current?.focus()
++              }}
++            />
++          ) : null}
++        </div>
++      )}
+       <div className={styles.listWrap}>
+         <div className={styles.list}>
+           {groups.map((group) => (
+@@ -92,7 +188,14 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+         </div>
+       </div>
+       <div className={styles.bottom}>
+-        <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
++        <button
++          type="button"
++          className={styles.settings}
++          onClick={() => {
++            closeHistorySearch()
++            openSettings('general')
++          }}
++        >
+           <span className={styles.settingsIcon}>
+             <IconSettingsOutline16 />
+           </span>
+diff --git a/src/env.d.ts b/src/env.d.ts
+index 60eba6a..04c03f5 100644
+--- a/src/env.d.ts
++++ b/src/env.d.ts
+@@ -13,3 +13,11 @@ declare module 'prismjs/components/*' {}
+ 
+ /** KaTeX 化学公式扩展通过副作用注册到 KaTeX */
+ declare module 'katex/contrib/mhchem' {}
++
++/** 历史搜索页的壳层桥接：Android 返回键优先关闭搜索页 */
++interface Window {
++  __chatDemoHistorySearch?: {
++    isOpen: () => boolean
++    close: () => void
++  }
++}
+diff --git a/src/i18n/en.ts b/src/i18n/en.ts
+index 2d49027..cc52261 100644
+--- a/src/i18n/en.ts
++++ b/src/i18n/en.ts
+@@ -7,6 +7,12 @@ export const en = {
+   collapseSiderbarButton: 'Close sidebar',
+   newChat: 'New chat',
+   untitledChat: 'New chat',
++  historySearch: 'Search chats',
++  historySearchBack: 'Back',
++  historySearchClear: 'Clear',
++  historySearchEmpty: 'No matching chats found',
++  historySearchFailed: 'Search failed. Please try again.',
++  historySearchCount: '{count} matching chats',
+   sessionLoading: 'Loading chats...',
+   sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
+   sessionLoadFailed: 'Unable to load this chat. Please try again.',
+diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
+index d99f058..52cca4c 100644
+--- a/src/i18n/zh.ts
++++ b/src/i18n/zh.ts
+@@ -5,6 +5,12 @@ export const zh = {
+   collapseSiderbarButton: '收起边栏',
+   newChat: '开启新对话',
+   untitledChat: '新对话',
++  historySearch: '搜索聊天内容',
++  historySearchBack: '返回',
++  historySearchClear: '清空',
++  historySearchEmpty: '未找到相关聊天记录',
++  historySearchFailed: '搜索失败，请重试',
++  historySearchCount: '找到 {count} 条相关对话',
+   sessionLoading: '正在加载对话...',
+   sessionListLoadFailed: '对话列表加载失败，请重试',
+   sessionLoadFailed: '对话加载失败，请重试',
+diff --git a/src/services/chat/db.ts b/src/services/chat/db.ts
+index ca8ced0..5ddc0c0 100644
+--- a/src/services/chat/db.ts
++++ b/src/services/chat/db.ts
+@@ -81,6 +81,21 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
+ export const loadSession = async (id: string): Promise<Session | undefined> =>
+   (await getDB()).get('sessions', id)
+ 
++/** 历史搜索需要读取全部会话内容。 */
++export const loadAllSessions = async (): Promise<Session[]> =>
++  (await getDB()).getAll('sessions')
++
++/** 按 id 批量读取会话内容；增量刷新搜索索引时使用。 */
++export const loadSessions = async (ids: string[]): Promise<Session[]> => {
++  if (ids.length === 0) {
++    return []
++  }
++  const tx = (await getDB()).transaction('sessions')
++  const sessions = await Promise.all(ids.map((id) => tx.store.get(id)))
++  await tx.done
++  return sessions.filter((session): session is Session => session !== undefined)
++}
++
+ export const saveSession = async (session: Session, files: StoredFile[] = []): Promise<void> => {
+   const summary = storedSummary(session)
+   const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
+diff --git a/src/services/chat/historySearch.ts b/src/services/chat/historySearch.ts
+new file mode 100644
+index 0000000..77ea954
+--- /dev/null
++++ b/src/services/chat/historySearch.ts
+@@ -0,0 +1,358 @@
++import { translate } from '../../i18n/index.js'
++import { getVisibleMessages } from './branches.js'
++import * as db from './db.js'
++import { groupSessions } from './sessionGroups.js'
++import { initChat, useChatStore } from './store.js'
++import type { Session, SessionSummary } from './types.js'
++
++/** 每条结果最多展示的聊天内容摘录数 */
++const MAX_SNIPPETS = 2
++/** 摘录中匹配词之前的上下文长度 */
++const SNIPPET_BEFORE = 28
++/** 摘录总长度（展开空白后） */
++const SNIPPET_LENGTH = 110
++
++export type HistorySearchSnippet = {
++  messageId: string
++  role: 'user' | 'assistant'
++  /** 展开空白并截断后的原文，首尾可能带省略号 */
++  text: string
++}
++
++export type HistorySearchResult = {
++  id: string
++  title: string
++  updatedAt: number
++  snippets: HistorySearchSnippet[]
++  /** 最早命中的消息；仅标题命中时为 null */
++  firstMessageId: string | null
++}
++
++export type HistorySearchGroup = {
++  key: string
++  label: string
++  results: HistorySearchResult[]
++}
++
++type SearchSegment = {
++  messageId: string
++  role: 'user' | 'assistant'
++  text: string
++  lower: string
++  order: number
++}
++
++type SearchEntry = {
++  summary: SessionSummary
++  title: string
++  titleLower: string
++  segments: SearchSegment[]
++}
++
++/** 搜索索引；打开搜索页时基于本地会话构建一次，同一页面内复用。 */
++export type HistorySearchIndex = SearchEntry[]
++
++const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
++
++const collectSegments = (session: Session): SearchSegment[] => {
++  const segments: SearchSegment[] = []
++  let order = 0
++  const push = (messageId: string, role: 'user' | 'assistant', text: string) => {
++    const normalized = normalize(text)
++    if (!normalized) {
++      return
++    }
++    segments.push({
++      messageId,
++      role,
++      text: normalized,
++      lower: normalized.toLowerCase(),
++      order: order++,
++    })
++  }
++  for (const message of getVisibleMessages(session)) {
++    if (message.role === 'user') {
++      push(message.id, 'user', message.content)
++      continue
++    }
++    for (const block of message.blocks) {
++      if (block.type === 'text' && !block.isTemplate) {
++        push(message.id, 'assistant', block.text)
++      } else if (block.type === 'thinking') {
++        push(message.id, 'assistant', block.thinking)
++      }
++    }
++  }
++  return segments
++}
++
++type CachedSearchEntry = {
++  /** 摘要签名（标题 / createdAt / updatedAt），判断未加载到内存的会话是否变化 */
++  signature: string
++  /** 构建条目时的内存会话对象；会话更新会产生新对象引用 */
++  sessionRef: Session | null
++  entry: SearchEntry
++}
++
++/** 模块级缓存跨搜索页开合复用，只重新读取新增或变化的会话。 */
++const entryCache = new Map<string, CachedSearchEntry>()
++/** 增量刷新超过该数量时改用一次 getAll，避免连续发起大量小事务。 */
++const BULK_LOAD_THRESHOLD = 24
++let refreshing: Promise<HistorySearchIndex> | null = null
++
++const summarySignature = (summary: SessionSummary): string =>
++  `${summary.title}\u0000${summary.createdAt}\u0000${summary.updatedAt}`
++
++const buildEntry = (summary: SessionSummary, session: Session): SearchEntry => ({
++  summary,
++  title: summary.title,
++  titleLower: summary.title.toLowerCase(),
++  segments: collectSegments(session),
++})
++
++const touchEntrySummary = (cached: CachedSearchEntry, summary: SessionSummary) => {
++  if (cached.entry.summary !== summary) {
++    cached.entry = { ...cached.entry, summary }
++  }
++}
++
++const reconcileHistorySearchIndex = async (): Promise<HistorySearchIndex> => {
++  if (!useChatStore.getState().ready) {
++    await initChat()
++  }
++  const state = useChatStore.getState()
++  const summaries = state.sessions
++  const liveIds = new Set(summaries.map((summary) => summary.id))
++  for (const id of [...entryCache.keys()]) {
++    if (!liveIds.has(id)) {
++      entryCache.delete(id)
++    }
++  }
++  const toLoad: string[] = []
++  for (const summary of summaries) {
++    const signature = summarySignature(summary)
++    const cachedSession = Object.hasOwn(state.sessionCache, summary.id)
++      ? state.sessionCache[summary.id]
++      : null
++    const cached = entryCache.get(summary.id)
++    if (cached && cached.signature === signature && cached.sessionRef === cachedSession) {
++      touchEntrySummary(cached, summary)
++      continue
++    }
++    if (cachedSession) {
++      // 内存中的会话（刚打开、正在流式更新或已重命名）优先，新对象引用说明内容可能已变。
++      entryCache.set(summary.id, {
++        signature,
++        sessionRef: cachedSession,
++        entry: buildEntry(summary, cachedSession),
++      })
++      continue
++    }
++    if (cached && cached.signature === signature) {
++      // 会话已从内存缓存淘汰且摘要未变，沿用上次构建的条目。
++      cached.sessionRef = null
++      touchEntrySummary(cached, summary)
++      continue
++    }
++    toLoad.push(summary.id)
++  }
++  if (toLoad.length > 0) {
++    const bulk = entryCache.size === 0 || toLoad.length > BULK_LOAD_THRESHOLD
++    let loaded: Session[] = []
++    try {
++      loaded = bulk ? await db.loadAllSessions() : await db.loadSessions(toLoad)
++    } catch (error) {
++      db.reportStorageError('read sessions for search')(error)
++    }
++    const loadedById = new Map(loaded.map((session) => [session.id, session]))
++    const loading = new Set(toLoad)
++    for (const summary of summaries) {
++      if (!loading.has(summary.id)) {
++        continue
++      }
++      const session = loadedById.get(summary.id)
++      if (!session) {
++        continue
++      }
++      entryCache.set(summary.id, {
++        signature: summarySignature(summary),
++        sessionRef: null,
++        entry: buildEntry(summary, session),
++      })
++    }
++  }
++  const index: HistorySearchIndex = []
++  for (const summary of summaries) {
++    const cached = entryCache.get(summary.id)
++    if (cached) {
++      index.push(cached.entry)
++    }
++  }
++  return index
++}
++
++/**
++ * 打开搜索页时调用：基于模块级缓存做增量刷新，只重建新增或发生变化的会话。
++ * 列表顺序与元数据以 store 摘要为准；内存中的会话（如仍在流式生成的内容）优先于数据库副本。
++ */
++export const loadHistorySearchIndex = (): Promise<HistorySearchIndex> => {
++  if (refreshing) {
++    return refreshing
++  }
++  const task = reconcileHistorySearchIndex().finally(() => {
++    if (refreshing === task) {
++      refreshing = null
++    }
++  })
++  refreshing = task
++  return task
++}
++
++/** 把输入框内容拆成去重后的小写关键词（以空白分隔，多个词同时命中才算匹配）。 */
++export const parseQuery = (query: string): string[] => {
++  const tokens: string[] = []
++  const seen = new Set<string>()
++  for (const token of query.toLowerCase().split(/\s+/)) {
++    if (token && !seen.has(token)) {
++      seen.add(token)
++      tokens.push(token)
++    }
++  }
++  return tokens
++}
++
++/** 截取第一条命中附近的上下文，空白已展开。 */
++const makeSnippet = (text: string, tokens: string[]): string => {
++  const lower = text.toLowerCase()
++  let index = -1
++  for (const token of tokens) {
++    const at = lower.indexOf(token)
++    if (at !== -1 && (index === -1 || at < index)) {
++      index = at
++    }
++  }
++  if (index === -1) {
++    return text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text
++  }
++  let start = Math.max(0, index - SNIPPET_BEFORE)
++  let end = Math.min(text.length, start + SNIPPET_LENGTH)
++  if (end === text.length) {
++    start = Math.max(0, end - SNIPPET_LENGTH)
++  }
++  const prefix = start > 0 ? '…' : ''
++  const suffix = end < text.length ? '…' : ''
++  return `${prefix}${text.slice(start, end)}${suffix}`
++}
++
++const matchedTokens = (lower: string, tokens: string[]): string[] =>
++  tokens.filter((token) => lower.includes(token))
++
++/**
++ * 搜索标题与可见聊天内容，命中多个关键词时要求全部出现（可分布在不同消息中）。
++ * 结果按会话最近更新时间从近到远排序，并沿用侧边栏的时间分组。
++ */
++export const searchHistory = (
++  index: HistorySearchIndex,
++  query: string,
++  now: number,
++  t = translate
++): { total: number; groups: HistorySearchGroup[] } => {
++  const tokens = parseQuery(query)
++  if (tokens.length === 0) {
++    return { total: 0, groups: [] }
++  }
++  const results: HistorySearchResult[] = []
++  for (const entry of index) {
++    const inTitle = tokens.filter((token) => entry.titleLower.includes(token))
++    const missing = tokens.filter(
++      (token) =>
++        !inTitle.includes(token) &&
++        !entry.segments.some((segment) => segment.lower.includes(token))
++    )
++    if (missing.length > 0) {
++      continue
++    }
++    const matched = entry.segments
++      .map((segment) => ({ segment, matched: matchedTokens(segment.lower, tokens) }))
++      .filter((item) => item.matched.length > 0)
++    // 命中关键词最多的消息优先（同分取最早），作为定位目标。
++    const best = [...matched].sort(
++      (a, b) => b.matched.length - a.matched.length || a.segment.order - b.segment.order
++    )[0]
++    // 摘录按“覆盖新的关键词”贪心挑选，避免多条摘录都只命中同一个词；展示时仍按时间顺序。
++    const chosen: typeof matched = []
++    const covered = new Set<string>()
++    if (best) {
++      chosen.push(best)
++      for (const token of best.matched) {
++        covered.add(token)
++      }
++    }
++    while (chosen.length < MAX_SNIPPETS && chosen.length < matched.length) {
++      let next: (typeof matched)[number] | null = null
++      let freshCount = -1
++      for (const item of matched) {
++        if (chosen.includes(item)) {
++          continue
++        }
++        const fresh = item.matched.filter((token) => !covered.has(token)).length
++        if (fresh > freshCount) {
++          freshCount = fresh
++          next = item
++        }
++      }
++      if (!next) {
++        break
++      }
++      chosen.push(next)
++      for (const token of next.matched) {
++        covered.add(token)
++      }
++    }
++    chosen.sort((a, b) => a.segment.order - b.segment.order)
++    results.push({
++      id: entry.summary.id,
++      title: entry.title,
++      updatedAt: entry.summary.updatedAt,
++      snippets: chosen.map(({ segment }) => ({
++        messageId: segment.messageId,
++        role: segment.role,
++        text: makeSnippet(segment.text, tokens),
++      })),
++      firstMessageId: best ? best.segment.messageId : null,
++    })
++  }
++  results.sort((a, b) => b.updatedAt - a.updatedAt)
++  const byId = new Map(results.map((result) => [result.id, result]))
++  const groups = groupSessions(
++    results.map((result) => ({
++      id: result.id,
++      title: result.title,
++      createdAt: result.updatedAt,
++      updatedAt: result.updatedAt,
++    })),
++    now,
++    t
++  )
++  return {
++    total: results.length,
++    groups: groups.map((group) => ({
++      key: group.key,
++      label: group.label,
++      results: group.sessions
++        .map((session) => byId.get(session.id))
++        .filter((result): result is HistorySearchResult => result !== undefined),
++    })),
++  }
++}
++
++/** 拼出用于高亮的正则；关键词需已按 parseQuery 处理。 */
++export const highlightPattern = (tokens: string[]): RegExp | null => {
++  if (tokens.length === 0) {
++    return null
++  }
++  const escaped = [...tokens]
++    .sort((a, b) => b.length - a.length)
++    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
++  return new RegExp(`(${escaped.join('|')})`, 'gi')
++}

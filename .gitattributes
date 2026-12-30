@@ -2,6 +2,7 @@
 * text=auto
 gradlew text eol=lf
 gradle/wrapper/gradle-wrapper.properties text eol=lf
+THIRD_PARTY_NOTICES text eol=lf
 *.bat text eol=crlf
 
 # Binary files
@@ -12,3 +13,6 @@ gradle/wrapper/gradle-wrapper.properties text eol=lf
 *.ttf binary
 *.woff binary
 *.woff2 binary
+
+# Vendored web build output: keep out of GitHub language stats and collapse PR diffs
+app/src/main/assets/** linguist-generated=true

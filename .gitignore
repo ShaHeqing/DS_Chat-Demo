@@ -6,6 +6,12 @@ dist/
 # Gradle
 .gradle/
 local.properties
+keystore.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+.local/
 
 # IDE
 .idea/

@@ -4,6 +4,11 @@ gradlew text eol=lf
 gradle/wrapper/gradle-wrapper.properties text eol=lf
 THIRD_PARTY_NOTICES text eol=lf
 *.bat text eol=crlf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+
 
 # Binary files
 *.jar binary

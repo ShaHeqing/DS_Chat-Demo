@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -10,11 +10,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ChatDemo</AssemblyName>
     <RootNamespace>ChatDemo.Desktop</RootNamespace>
-    <Version>1.4.3</Version>
+    <Version>2.0.0</Version>
+    <Company>ShaHeqing</Company>
+    <Copyright>Copyright (c) 2026 ShaHeqing</Copyright>
     <Product>Chat Demo</Product>
     <AssemblyTitle>Chat Demo</AssemblyTitle>
     <Description>Desktop shell for the Chat Demo web app</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,10 +25,20 @@
     <Resource Include="App.ico" />
   </ItemGroup>
 
-  <!-- Reuse the Android web bundle and injected scripts without copying them. -->
+  <!-- Reuse the Android web bundle and injected scripts as loose files next to the EXE.
+       ExcludeFromSingleFile keeps static assets (especially .ttf fonts) out of the bundle
+       so the shell's disk-based virtual host can serve them. -->
   <ItemGroup>
-    <Content Include="..\..\app\src\main\assets\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\app\src\main\res\raw\*.js" Link="scripts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\app\src\main\assets\**\*"
+          Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="Always"
+          CopyToPublishDirectory="Always"
+          ExcludeFromSingleFile="true" />
+    <None Include="..\..\app\src\main\res\raw\*.js"
+          Link="scripts\%(Filename)%(Extension)"
+          CopyToOutputDirectory="Always"
+          CopyToPublishDirectory="Always"
+          ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <!-- The WebView2 package copies its XML doc files next to the app; drop them

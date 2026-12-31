@@ -222,8 +222,8 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(profileDir);
 
         var options = new CoreWebView2EnvironmentOptions();
-        // Testing hook: lets a debug build expose CDP for automation without
-        // changing the default launch path.
+        // Testing hook: lets a locally launched build expose CDP for automation
+        // without changing the default launch path.
         string? debugPort = Environment.GetEnvironmentVariable("CHATDEMO_REMOTE_DEBUGGING_PORT");
         if (!string.IsNullOrWhiteSpace(debugPort))
         {

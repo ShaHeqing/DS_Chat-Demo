@@ -1,4 +1,4 @@
-package com.example.chatdemo;
+package io.github.shaheqing.chatdemo;
 
 import android.Manifest;
 import android.annotation.SuppressLint;

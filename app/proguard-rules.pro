@@ -1,2 +1,2 @@
-# Keep this file empty unless you add libraries that need ProGuard rules.
-# Minification is disabled for the release build in app/build.gradle.kts.
+# Release builds run with R8 minification and resource shrinking enabled.
+# Add rules here only if a dependency requires keep rules.

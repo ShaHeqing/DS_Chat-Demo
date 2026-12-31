@@ -15,8 +15,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -27,6 +29,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.core.graphics.Insets;
 import androidx.core.splashscreen.SplashScreen;
@@ -38,8 +41,12 @@ import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -61,6 +68,7 @@ import java.util.regex.Pattern;
  * Also bridges the browser features the page relies on:
  *   - <input type="file">      -> system file picker (single and multiple)
  *   - getUserMedia({audio})    -> runtime RECORD_AUDIO permission + WebView grant
+ *   - export ZIP download      -> JS bridge + system "save as" dialog (SAF)
  *   - sidebar edge swipe       -> injected JS (res/raw/sidebar_swipe.js)
  *   - thinking auto-collapse   -> injected JS (res/raw/thinking_autocollapse.js)
  */
@@ -71,8 +79,14 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_CHOOSE_FILE = 1001;
     private static final int REQUEST_MIC_PERMISSION = 1002;
+    private static final int REQUEST_SAVE_EXPORT = 1003;
     private static final long SPLASH_TIMEOUT_MS = 4000L;
     private static final String READY_MARKER = "__chatdemo_ready__";
+    private static final String EXPORT_BRIDGE_NAME = "ChatDemoAndroid";
+    private static final String EXPORT_MIME_TYPE = "application/zip";
+    private static final String DEFAULT_EXPORT_NAME = "deepseek_data.zip";
+    /** Tells the web bundle it runs inside this Android shell (mobile Enter semantics). */
+    private static final String ANDROID_FLAG_SCRIPT = "window.__chatDemoAndroid=true;";
 
     private WebView webView;
     private FrameLayout container;
@@ -82,7 +96,10 @@ public class MainActivity extends Activity {
     private boolean contentReady;
     private boolean reportedFullyDrawn;
     private boolean scriptsInjectedAtStart;
+    private boolean flagInjectedAtStart;
     private volatile byte[] optimizedIndexHtml;
+    private ExportBridge exportBridge;
+    private File pendingExportFile;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -166,6 +183,9 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith("https://" + ASSET_HOST + "/")) {
+                    if (!flagInjectedAtStart) {
+                        view.evaluateJavascript(ANDROID_FLAG_SCRIPT, null);
+                    }
                     if (!scriptsInjectedAtStart) {
                         injectRawScript(view, R.raw.sidebar_swipe);
                         injectRawScript(view, R.raw.thinking_autocollapse);
@@ -186,15 +206,21 @@ public class MainActivity extends Activity {
         // instead of occupying the main thread after load. Older WebView
         // versions without the feature keep the onPageFinished fallback above.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            Set<String> origins = Collections.singleton("https://" + ASSET_HOST);
+            WebViewCompat.addDocumentStartJavaScript(webView, ANDROID_FLAG_SCRIPT, origins);
+            flagInjectedAtStart = true;
             String sidebarScript = readRawText(R.raw.sidebar_swipe);
             String thinkingScript = readRawText(R.raw.thinking_autocollapse);
             if (sidebarScript != null && thinkingScript != null) {
-                Set<String> origins = Collections.singleton("https://" + ASSET_HOST);
                 WebViewCompat.addDocumentStartJavaScript(webView, sidebarScript, origins);
                 WebViewCompat.addDocumentStartJavaScript(webView, thinkingScript, origins);
                 scriptsInjectedAtStart = true;
             }
         }
+
+        // The page streams exported ZIP archives through this bridge.
+        exportBridge = new ExportBridge();
+        webView.addJavascriptInterface(exportBridge, EXPORT_BRIDGE_NAME);
 
         // Start the navigation early so the renderer process spins up while
         // the rest of the view hierarchy is being assembled.
@@ -372,6 +398,165 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * JS bridge for "Export all chats". The page streams the exported ZIP in
+     * Base64 chunks, which are written to a private cache file; finishExport
+     * then opens the system "save as" document picker (Storage Access
+     * Framework), so no storage permission is needed.
+     *
+     * All methods are called on a WebView bridge thread; finishExport hands
+     * the completed file over to the UI thread.
+     */
+    private final class ExportBridge {
+        private FileOutputStream exportOut;
+        private File exportTempFile;
+        private String exportName;
+        private boolean exportFailed;
+
+        @JavascriptInterface
+        public synchronized boolean beginExport(String name) {
+            cancelExportLocked();
+            exportName = sanitizeExportName(name);
+            try {
+                exportTempFile = File.createTempFile("export-", ".zip", getCacheDir());
+                exportOut = new FileOutputStream(exportTempFile);
+                return true;
+            } catch (IOException e) {
+                cancelExportLocked();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean appendExportChunk(String base64) {
+            if (exportOut == null || exportFailed) {
+                return false;
+            }
+            try {
+                exportOut.write(Base64.decode(base64, Base64.DEFAULT));
+                return true;
+            } catch (IOException | IllegalArgumentException e) {
+                exportFailed = true;
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean finishExport() {
+            if (exportOut == null || exportFailed) {
+                cancelExportLocked();
+                return false;
+            }
+            try {
+                exportOut.close();
+            } catch (IOException e) {
+                cancelExportLocked();
+                return false;
+            }
+            exportOut = null;
+            final File tempFile = exportTempFile;
+            final String name = exportName;
+            exportTempFile = null;
+            exportName = null;
+            exportFailed = false;
+            runOnUiThread(() -> launchSaveExportDialog(tempFile, name));
+            return true;
+        }
+
+        @JavascriptInterface
+        public synchronized void cancelExport() {
+            cancelExportLocked();
+        }
+
+        private void cancelExportLocked() {
+            if (exportOut != null) {
+                try {
+                    exportOut.close();
+                } catch (IOException ignored) {
+                    // The temporary file is deleted below either way.
+                }
+                exportOut = null;
+            }
+            deleteQuietly(exportTempFile);
+            exportTempFile = null;
+            exportName = null;
+            exportFailed = false;
+        }
+    }
+
+    private void launchSaveExportDialog(File tempFile, String name) {
+        if (isFinishing() || isDestroyed()) {
+            deleteQuietly(tempFile);
+            return;
+        }
+        if (pendingExportFile != null) {
+            deleteQuietly(pendingExportFile);
+        }
+        pendingExportFile = tempFile;
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(EXPORT_MIME_TYPE);
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_EXPORT);
+        } catch (ActivityNotFoundException e) {
+            pendingExportFile = null;
+            deleteQuietly(tempFile);
+            Toast.makeText(this, R.string.export_save_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void finishSaveExport(int resultCode, Intent data) {
+        File tempFile = pendingExportFile;
+        pendingExportFile = null;
+        if (tempFile == null) {
+            return;
+        }
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            boolean saved = false;
+            try (InputStream in = new FileInputStream(tempFile);
+                 OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                if (out != null) {
+                    copyStream(in, out);
+                    saved = true;
+                }
+            } catch (IOException | SecurityException e) {
+                saved = false;
+            }
+            Toast.makeText(this, saved ? R.string.export_saved : R.string.export_save_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
+        deleteQuietly(tempFile);
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
+        out.flush();
+    }
+
+    private static String sanitizeExportName(String name) {
+        if (name == null) {
+            return DEFAULT_EXPORT_NAME;
+        }
+        String cleaned = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        if (cleaned.isEmpty() || ".".equals(cleaned) || "..".equals(cleaned)) {
+            return DEFAULT_EXPORT_NAME;
+        }
+        return cleaned;
+    }
+
+    private static void deleteQuietly(File file) {
+        if (file != null) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    /**
      * Bridges the browser APIs the web app uses to Android.
      */
     private final class ChatChromeClient extends WebChromeClient {
@@ -494,6 +679,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_SAVE_EXPORT) {
+            finishSaveExport(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_CHOOSE_FILE) {
             super.onActivityResult(requestCode, resultCode, data);
             return;
@@ -588,6 +777,14 @@ public class MainActivity extends Activity {
         if (pendingMicRequest != null) {
             pendingMicRequest.deny();
             pendingMicRequest = null;
+        }
+        if (exportBridge != null) {
+            exportBridge.cancelExport();
+            exportBridge = null;
+        }
+        if (pendingExportFile != null) {
+            deleteQuietly(pendingExportFile);
+            pendingExportFile = null;
         }
         if (webView != null) {
             webView.destroy();

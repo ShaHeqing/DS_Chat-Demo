@@ -1,0 +1,105 @@
+diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
+index 8032733..35ca412 100644
+--- a/src/components/settings/SettingsDialog.tsx
++++ b/src/components/settings/SettingsDialog.tsx
+@@ -16,6 +16,7 @@ import {
+   exportHistory,
+   importHistory,
+ } from '../../services/chat/backup.js'
++import { exportToAndroid, hasAndroidExportBridge } from '../../services/chat/androidExport.js'
+ import { useIsMobile } from '../../app/viewport.js'
+ import { useChatStore } from '../../services/chat/store.js'
+ import { regionCodes, getRegionName, provinces } from '../../services/location.js'
+@@ -563,7 +564,7 @@ const ImportHistory = ({
+   )
+ }
+ 
+-/** 将全部会话及图片导出为 ZIP 文件并下载 */
++/** 将全部会话及图片导出为 ZIP 文件并下载（Android 壳交给系统保存对话框） */
+ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+   const t = useTranslate()
+   const empty = useChatStore((state) => state.sessions.length === 0)
+@@ -575,6 +576,10 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+     setStatus(null)
+     try {
+       const { name, blob } = await exportHistory()
++      if (hasAndroidExportBridge()) {
++        await exportToAndroid(name, blob)
++        return
++      }
+       const url = URL.createObjectURL(blob)
+       const link = document.createElement('a')
+       link.href = url
+diff --git a/src/env.d.ts b/src/env.d.ts
+index 04c03f5..af26b3f 100644
+--- a/src/env.d.ts
++++ b/src/env.d.ts
+@@ -14,10 +14,19 @@ declare module 'prismjs/components/*' {}
+ /** KaTeX 化学公式扩展通过副作用注册到 KaTeX */
+ declare module 'katex/contrib/mhchem' {}
+ 
++/** Android 壳注入的导出桥：ZIP 分片传输后交给系统「保存到」对话框 */
++interface AndroidExportBridge {
++  beginExport: (name: string) => boolean
++  appendExportChunk: (base64: string) => boolean
++  finishExport: () => boolean
++  cancelExport: () => void
++}
++
+ /** 历史搜索页的壳层桥接：Android 返回键优先关闭搜索页 */
+ interface Window {
+   __chatDemoHistorySearch?: {
+     isOpen: () => boolean
+     close: () => void
+   }
++  ChatDemoAndroid?: AndroidExportBridge
+ }
+diff --git a/src/services/chat/androidExport.ts b/src/services/chat/androidExport.ts
+new file mode 100644
+index 0000000..45b678b
+--- /dev/null
++++ b/src/services/chat/androidExport.ts
+@@ -0,0 +1,43 @@
++/** 分片大小：ZIP 按 Blob 切片转 Base64 传给 Android 壳，避免大文件一次性占用内存 */
++const CHUNK_SIZE = 512 * 1024
++const BASE64_BLOCK = 0x8000
++const TRANSFER_FAILED = 'Android export transfer failed'
++
++const bytesToBase64 = (bytes: Uint8Array): string => {
++  let binary = ''
++  for (let offset = 0; offset < bytes.length; offset += BASE64_BLOCK) {
++    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_BLOCK))
++  }
++  return btoa(binary)
++}
++
++/** 当前页面是否由提供导出桥的 Android 壳托管 */
++export const hasAndroidExportBridge = (): boolean => {
++  const bridge = window.ChatDemoAndroid
++  return !!bridge && typeof bridge.beginExport === 'function'
++}
++
++/** 把导出的 ZIP 分片传给 Android 壳，传输完成后由壳弹出系统保存对话框 */
++export const exportToAndroid = async (name: string, blob: Blob): Promise<void> => {
++  const bridge = window.ChatDemoAndroid
++  if (!bridge || !bridge.beginExport(name)) {
++    throw new Error(TRANSFER_FAILED)
++  }
++  let finished = false
++  try {
++    for (let offset = 0; offset < blob.size; offset += CHUNK_SIZE) {
++      const buffer = await blob.slice(offset, offset + CHUNK_SIZE).arrayBuffer()
++      if (!bridge.appendExportChunk(bytesToBase64(new Uint8Array(buffer)))) {
++        throw new Error(TRANSFER_FAILED)
++      }
++    }
++    if (!bridge.finishExport()) {
++      throw new Error(TRANSFER_FAILED)
++    }
++    finished = true
++  } finally {
++    if (!finished) {
++      bridge.cancelExport()
++    }
++  }
++}

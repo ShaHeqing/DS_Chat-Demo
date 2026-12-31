@@ -6,7 +6,7 @@
 
 ## 下载安装
 
-前往 [Releases](https://github.com/ShaHeqing/DS_Chat-Demo/releases/latest) 下载最新版本（当前为 **v2.0.0**）：
+前往 [Releases](https://github.com/ShaHeqing/DS_Chat-Demo/releases/latest) 下载最新版本（当前为 **v2.0.1**）：
 
 | 平台 | 安装包命名 | 系统要求 |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ v2.0.0 起发布包由 GitHub Actions 从干净 tag 构建，页面提供 `SHA25
 - **语音输入**：点击开始录音，再点结束并自动转写为文字。
 - **思考过程预览**：思考中只显示末尾约 5 行，结束后自动收起为「已思考（用时 N 秒）」，点击可展开。
 - **手机端手势**：侧边栏左右滑动开关、弹簧吸附与动画打断，呼出/收起时自动收起输入法。
+- **Android 端输入与导出**：输入法回车键插入换行，发送用发送按钮（外接键盘可用 Ctrl+Enter 发送）；「导出所有历史对话」经系统「保存到」对话框选择保存位置。
 - **桌面端体验**：原生窗口、窗口位置与大小记忆、外部链接用系统浏览器打开；以管理员身份运行时文件上传同样可用；内置 KaTeX 字体资源齐全。
 
 ## 数据、备份与隐私
@@ -74,7 +75,7 @@ app/src/main/                 Android 壳 + 内置网页资源 assets/（Kotlin 
 app/src/main/res/raw/         注入脚本：侧边栏手势、思考折叠、首屏就绪
 desktop/ChatDemo.Desktop/     Windows 壳（WPF + WebView2，复用 assets 与脚本）
 desktop/build.ps1             还原锁文件、清理发布目录、自包含发布并编译 Inno 安装器
-patches/                      网页包补丁（KaTeX 按需加载、侧边栏历史搜索）
+patches/                      网页包补丁（KaTeX 按需加载、侧边栏历史搜索、Android 导出保存、Android 回车换行）
 scripts/                      发布产物门禁校验与隔离安装器测试脚本
 release-notes/                CI 按 tag 读取的发布说明模板（含哈希占位符）
 .github/workflows/release.yml 分支/dispatch 预演、tag 草稿→回验→不可变发布流水线
@@ -124,8 +125,12 @@ cd chat-demo
 git checkout v0.1.4
 git apply -p1 /path/to/DS_Chat-Demo/patches/web-bundle-lazy-katex.patch
 git apply -p1 /path/to/DS_Chat-Demo/patches/web-bundle-history-search.patch
+git apply -p1 /path/to/DS_Chat-Demo/patches/web-bundle-android-export-save.patch
+git apply -p1 /path/to/DS_Chat-Demo/patches/web-bundle-android-enter-newline.patch
 pnpm install --frozen-lockfile && pnpm build
 ```
+
+四个补丁需按上述顺序应用；后两个只作用于 Android 壳提供的 JS 桥与标志，桌面端和其他浏览器没有桥或标志时保持原行为。
 
 上游 `dist/` 自带 `LICENSE`。构建后先清空本仓库 `app/src/main/assets/` 下旧内容，再把上游 `dist/` 的全部内容复制进去，避免旧哈希 JS/CSS 残留。
 
@@ -136,6 +141,7 @@ pnpm install --frozen-lockfile && pnpm build
 - 首屏优化：`index.html` 内联主样式并注入就绪上报；Android 用系统 Splash 保持到首屏，桌面用品牌 Splash 遮罩。
 - 注入脚本在 document-start 执行：`sidebar_swipe.js`（侧边栏手势与输入法焦点）、`thinking_autocollapse.js`（思考区预览/折叠）、`ready_marker.js`（首屏就绪）。
 - 历史搜索在网页前端实现（`patches/web-bundle-history-search.patch`）：读取本地 IndexedDB，通过 `getVisibleMessages` 检索标题与当前分支可见消息（跳过模板块、不含附件内容），按消息 ID 定位并高亮；索引按会话变化在内存中增量刷新。
+- Android 端网页通过壳注入的 `window.__chatDemoAndroid` 标志识别平台：聊天与编辑消息输入框的回车键换成换行（外接键盘 Ctrl/Meta+Enter 发送）；导出 ZIP 由网页分片传入 `ChatDemoAndroid` JS 桥，壳侧写入临时文件后打开系统保存对话框（SAF）保存，不需要存储权限。桌面端无该标志和桥，保持 Enter 发送与浏览器下载。
 - 桌面端在管理员权限下由壳层弹出系统文件对话框并注入选中文件；仅放行本地虚拟源的麦克风权限，外部链接交给系统浏览器。公式、图表、代码高亮语言包首次出现时按需加载。
 
 </details>

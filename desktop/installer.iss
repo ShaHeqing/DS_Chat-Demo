@@ -3,7 +3,7 @@
 ; compiles this script into dist\ChatDemo-Setup-v<version>.exe.
 
 #define MyAppName "Chat Demo"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "2.0.1"
 #define MyAppExeName "ChatDemo.exe"
 ; Overridable via ISCC --define=... for isolated installer tests without touching the real install.
 #ifndef MyAppIdFull

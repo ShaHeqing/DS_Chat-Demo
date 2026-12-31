@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Chat Demo</string>
     <string name="choose_file">选择文件</string>
+    <string name="export_saved">导出文件已保存</string>
+    <string name="export_save_failed">保存导出文件失败</string>
+    <string name="export_save_unavailable">无法打开系统保存对话框</string>
 </resources>

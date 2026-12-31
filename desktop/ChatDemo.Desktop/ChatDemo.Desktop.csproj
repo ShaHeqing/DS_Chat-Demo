@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ChatDemo</AssemblyName>
     <RootNamespace>ChatDemo.Desktop</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <Company>ShaHeqing</Company>
     <Copyright>Copyright (c) 2026 ShaHeqing</Copyright>
     <Product>Chat Demo</Product>

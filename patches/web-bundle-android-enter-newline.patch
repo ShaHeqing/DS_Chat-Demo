@@ -1,0 +1,87 @@
+diff --git a/src/app/androidShell.ts b/src/app/androidShell.ts
+new file mode 100644
+index 0000000..fda4d0f
+--- /dev/null
++++ b/src/app/androidShell.ts
+@@ -0,0 +1,2 @@
++/** Android 壳在 document-start 注入该标志；桌面端和其他浏览器没有此标志 */
++export const isAndroidShell = (): boolean => window.__chatDemoAndroid === true
+diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
+index 7a66a71..d4ddf62 100644
+--- a/src/components/chatInput/ChatInput.tsx
++++ b/src/components/chatInput/ChatInput.tsx
+@@ -9,6 +9,7 @@ import {
+ } from '../base/icons.js'
+ import { setSearch, setThinking, useSettings } from '../../services/settings.js'
+ import { useIsMobile } from '../../app/viewport.js'
++import { isAndroidShell } from '../../app/androidShell.js'
+ import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
+ import {
+   addDraftFiles,
+@@ -181,10 +182,19 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+             }
+           }}
+           onKeyDown={(event) => {
+-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+-              event.preventDefault()
+-              send()
++            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
++              return
++            }
++            if (isAndroidShell()) {
++              // Android 软键盘没有 Shift：回车换行，Ctrl/Meta+回车发送
++              if (event.ctrlKey || event.metaKey) {
++                event.preventDefault()
++                send()
++              }
++              return
+             }
++            event.preventDefault()
++            send()
+           }}
+           onPaste={(event) => {
+             const files = Array.from(event.clipboardData.files)
+diff --git a/src/components/messages/UserMessage.tsx b/src/components/messages/UserMessage.tsx
+index 172704a..72ee9a8 100644
+--- a/src/components/messages/UserMessage.tsx
++++ b/src/components/messages/UserMessage.tsx
+@@ -2,6 +2,7 @@ import { useTranslate } from '../../i18n/index.js'
+ import clsx from 'clsx'
+ import { memo, useLayoutEffect, useRef, useState } from 'react'
+ import { useIsMobile } from '../../app/viewport.js'
++import { isAndroidShell } from '../../app/androidShell.js'
+ import { IconEditOutline16 } from '../base/icons.js'
+ import { getFileViewType, isImage } from '../../services/attachments.js'
+ import { editMessage, retryUpload } from '../../services/chat/store.js'
+@@ -100,9 +101,17 @@ export const UserMessage = memo(function UserMessage({
+               }
+               if (event.key === 'Escape') {
+                 setEditing(false)
+-              } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
+-                event.preventDefault()
+-                sendEdit()
++              } else if (event.key === 'Enter' && !event.shiftKey) {
++                if (isAndroidShell()) {
++                  // Android 回车换行，Ctrl/Meta+回车发送
++                  if (event.ctrlKey || event.metaKey) {
++                    event.preventDefault()
++                    sendEdit()
++                  }
++                } else if (!event.ctrlKey && !isMobile) {
++                  event.preventDefault()
++                  sendEdit()
++                }
+               }
+             }}
+           />
+diff --git a/src/env.d.ts b/src/env.d.ts
+index af26b3f..fd53e78 100644
+--- a/src/env.d.ts
++++ b/src/env.d.ts
+@@ -29,4 +29,6 @@ interface Window {
+     close: () => void
+   }
+   ChatDemoAndroid?: AndroidExportBridge
++  /** Android 壳注入的标志：回车键按移动端语义换行 */
++  __chatDemoAndroid?: boolean
+ }

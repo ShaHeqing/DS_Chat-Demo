@@ -179,8 +179,8 @@ def check_android(repo: Path, version: str, version_code: str) -> dict:
     sig_out = run_cmd([apksigner, "verify", "--verbose", "--print-certs", apk])
     if "Verified using v2 scheme (APK Signature Scheme v2): true" not in sig_out:
         fail(f"APK v2 signature not verified:\n{sig_out}")
-    cert_m = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", sig_out)
-    if not cert_m or cert_m.group(1).upper() != EXPECTED_RELEASE_CERT_SHA256:
+    cert_vals = re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", sig_out)
+    if not cert_vals or any(v.upper() != EXPECTED_RELEASE_CERT_SHA256 for v in cert_vals):
         fail(f"APK signer certificate does not match dedicated release key:\n{sig_out}")
 
     # Verify assets inside APK match repo assets (normalizing text line endings), plus notices resource.

@@ -217,6 +217,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      administration: read
     steps:
       - name: Guard immutable releases enabled and no published release
         shell: bash
@@ -229,7 +230,8 @@ jobs:
             echo "::error::Immutable releases is not enabled. Enable it in Settings -> General -> Releases, then re-run this workflow run."
             exit 1
           fi
-          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          # gh release view handles draft lookup (GET /releases/tags/<tag> omits drafts).
+          is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo absent)
           if [ "$is_draft" = "false" ]; then
             echo "::error::A published (non-draft) release already exists for $GITHUB_REF_NAME. Refusing to modify it."
             exit 1
@@ -287,7 +289,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo absent)
           if [ "$is_draft" = "true" ]; then
             echo "Resuming our own unpublished draft for $GITHUB_REF_NAME"
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \

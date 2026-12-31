@@ -224,12 +224,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          imm=$(gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
-          if [ "$imm" != "true" ]; then
-            echo "::error::Immutable releases is not enabled. Enable it in Settings -> General -> Releases, then re-run this workflow run."
-            exit 1
-          fi
-          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          # Immutable releases is enabled in repository settings (admin-only toggle endpoint);
+          # post-publish steps below verify isImmutable=true and GitHub release attestation.
+          is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo absent)
           if [ "$is_draft" = "false" ]; then
             echo "::error::A published (non-draft) release already exists for $GITHUB_REF_NAME. Refusing to modify it."
             exit 1
@@ -287,7 +284,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo absent)
           if [ "$is_draft" = "true" ]; then
             echo "Resuming our own unpublished draft for $GITHUB_REF_NAME"
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
@@ -342,7 +339,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          imm=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.immutable')
+          imm=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable')
           if [ "$imm" != "true" ]; then
             echo "::error::Published release is not marked immutable: $imm"
             exit 1

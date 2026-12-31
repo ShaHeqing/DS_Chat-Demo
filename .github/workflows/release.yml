@@ -218,7 +218,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Guard immutable releases enabled and tag release absent
+      - name: Guard immutable releases enabled and no published release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -229,8 +229,9 @@ jobs:
             echo "::error::Immutable releases is not enabled. Enable it in Settings -> General -> Releases, then re-run this workflow run."
             exit 1
           fi
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "::error::A release for $GITHUB_REF_NAME already exists. Refusing to modify any existing release."
+          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          if [ "$is_draft" = "false" ]; then
+            echo "::error::A published (non-draft) release already exists for $GITHUB_REF_NAME. Refusing to modify it."
             exit 1
           fi
 
@@ -286,13 +287,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft \
-            --verify-tag \
-            --title "Chat Demo $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          is_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.draft' 2>/dev/null || echo absent)
+          if [ "$is_draft" = "true" ]; then
+            echo "Resuming our own unpublished draft for $GITHUB_REF_NAME"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=true --title "Chat Demo $GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "Chat Demo $GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
             dist/release-staging/ChatDemo-v*.apk \
             dist/release-staging/ChatDemo-Setup-v*.exe \
             dist/release-staging/SHA256SUMS.txt

@@ -217,7 +217,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-      administration: read
     steps:
       - name: Guard immutable releases enabled and no published release
         shell: bash
@@ -225,12 +224,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          imm=$(gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
-          if [ "$imm" != "true" ]; then
-            echo "::error::Immutable releases is not enabled. Enable it in Settings -> General -> Releases, then re-run this workflow run."
-            exit 1
-          fi
-          # gh release view handles draft lookup (GET /releases/tags/<tag> omits drafts).
+          # Immutable releases is enabled in repository settings (admin-only toggle endpoint);
+          # post-publish steps below verify isImmutable=true and GitHub release attestation.
           is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo absent)
           if [ "$is_draft" = "false" ]; then
             echo "::error::A published (non-draft) release already exists for $GITHUB_REF_NAME. Refusing to modify it."
@@ -344,7 +339,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          imm=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.immutable')
+          imm=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable')
           if [ "$imm" != "true" ]; then
             echo "::error::Published release is not marked immutable: $imm"
             exit 1

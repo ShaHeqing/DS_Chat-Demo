@@ -175,6 +175,8 @@ try {
     if ($prodBefore -ne $prodAfter) { throw "Production uninstall registry changed! Before='$prodBefore' After='$prodAfter'" }
     Write-Host "PASS: Uninstall removed only test app; external data and production entry untouched."
     Write-Output "ALL ISOLATED INSTALLER TESTS PASSED (AppId {$testGuid})"
+    $global:LASTEXITCODE = 0
+    exit 0
 }
 finally {
     try {
